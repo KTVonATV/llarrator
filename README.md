@@ -23,7 +23,7 @@ A sibling of [Llibro](https://github.com/jbuxxy/llibro), [LlamaAmp](https://gith
 | Area | What's there |
 |---|---|
 | Books | EPUB (without DRM) and TXT. Twelve classics come with it: remove any you don't want and they stay gone |
-| Voices | 25 American and British voices, made on your own CPU with [Piper](https://github.com/OHF-Voice/piper1-gpl). Natural, lively or dramatic expression, and any speed from 0.5x to 3x |
+| Voices | 25 American and British voices, made on your own CPU with [Piper](https://github.com/OHF-Voice/piper1-gpl). Natural, lively or dramatic expression, and speeds from 0.75x to 2.5x |
 | Reading | Follows along sentence by sentence. Chapters, bookmarks, sleep timer, text size, pronunciation fixes |
 | Covers | Books without a cover get one by themselves. Pick another from Apple Books, Open Library or Google Books |
 | People | Sign in with Plex, or scan a QR code. Everyone has their own place, bookmarks, stats and favorite voices |
