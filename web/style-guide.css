@@ -1,0 +1,15 @@
+.guide { max-width: 960px; margin: 0 auto; padding: 24px 20px 60px; }
+.guide .brand { padding: 0; }
+.guide section { margin-top: 36px; }
+.guide .row { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-bottom: 14px; }
+.swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; }
+.swatches div { display: grid; gap: 2px; font-weight: 600; }
+.swatches i { height: 64px; border-radius: 8px; border: 1px solid var(--border-subtle); }
+.s1 { background: var(--bg-canvas); } .s2 { background: var(--bg-surface); } .s3 { background: var(--bg-elevated); } .s4 { background: var(--border-subtle); }
+.s5 { background: var(--accent-primary); } .s6 { background: var(--accent-hover); } .s7 { background: var(--accent-soft); }
+.s8 { background: var(--status-success); } .s9 { background: var(--status-warning); } .s10 { background: var(--status-error); }
+.type { display: grid; gap: 12px; }
+.type .book { font: 20px/1.75 var(--reading); }
+.type .now { background: var(--accent-soft); box-shadow: 0 0 0 3px var(--accent-soft); border-radius: 4px; }
+.narrow { max-width: 320px; }
+.part { width: 45%; }

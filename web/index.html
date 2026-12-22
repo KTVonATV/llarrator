@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Llarrator</title>
+<meta name="theme-color" content="#16191E">
+<meta name="description" content="Your books, read out loud. Pick a voice and pick up where you left off.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Llarrator">
+<meta property="og:title" content="Llarrator">
+<meta property="og:description" content="Your books, read out loud. Pick a voice and pick up where you left off.">
+<meta property="og:url" content="{{origin}}/">
+<meta property="og:image" content="{{origin}}/link-card.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A llama in blue glasses reading a book aloud, next to the name Llarrator">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon-64.png" sizes="64x64" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="app.webmanifest">
+<link rel="stylesheet" href="app.css">
+<script src="theme.js"></script>
+</head>
+<body>
+<svg hidden>
+  <symbol id="i-books" viewBox="0 0 24 24"><path d="M4 4v16M9 4v16M14 5l5 15"/></symbol>
+  <symbol id="i-open" viewBox="0 0 24 24"><path d="M12 7c-3-2.5-6-3-10-3v14c4 0 7 .5 10 3 3-2.5 6-3 10-3V4c-4 0-7 .5-10 3zM12 7v14"/></symbol>
+  <symbol id="i-voice" viewBox="0 0 24 24"><path d="M3 10v4M7.5 6v12M12 3v18M16.5 7v10M21 10v4"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z" fill="currentColor"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="4"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><path d="M18 5v14L8 12zM5 5v14"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M6 5v14l10-7zM19 5v14"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
+  <symbol id="i-mark" viewBox="0 0 24 24"><path d="M6 3h12v18l-6-5-6 5z"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3l2.7 5.8 6.3.8-4.6 4.3 1.2 6.2L12 17l-5.6 3.100 1.2-6.2L3 9.6l6.3-.8z"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-theme" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></symbol>
+  <symbol id="i-llama" viewBox="0 0 48 64"><path d="M10 26C6 20 5 10 8 3c6 3 9 9 10 14h12c1-5 4-11 10-14 3 7 2 17-2 23v20c0 6 1 11 3 15H7c2-4 3-9 3-15z" fill="currentColor"/><g fill="none" stroke="var(--bg-elevated)" stroke-width="3"><circle cx="17" cy="29" r="5"/><circle cx="31" cy="29" r="5"/><path d="M22 28h4M19 43q5 5 10 0"/></g></symbol>
+</svg>
+
+<div id="login" hidden><div class="gate">
+  <img src="icon-192.png" alt="" width="112" height="112">
+  <h1 class="brand"><span aria-label="Llarrator"><span>LL</span>ARRATOR</span></h1>
+  <p class="dim">Your books, read out loud. Sign in with a Plex account that has access to this server.</p>
+  <a class="btn btn-primary" id="plexLink" target="_blank" rel="noopener">Sign In with Plex</a>
+  <div class="or"><span>Or Scan with Your Phone</span></div>
+  <div class="qr"><img id="qr" alt="QR code that opens Plex sign-in on your phone"></div>
+  <p class="small dim" id="loginMsg" role="status"></p>
+  <button class="btn" id="again" hidden>Try Again</button>
+</div></div>
+
+<nav id="side" aria-label="Main">
+  <div class="brand"><img src="icon-64.png" alt=""><span aria-label="Llarrator"><span>LL</span>ARRATOR</span></div>
+  <button class="nav" data-view="library"><svg class="i"><use href="#i-books"/></svg>Library</button>
+  <button class="nav" data-view="read"><svg class="i"><use href="#i-open"/></svg>Now Reading</button>
+  <button class="nav" data-view="voices"><svg class="i"><use href="#i-voice"/></svg>Voices</button>
+  <div class="end">
+    <div class="who"><span class="face" id="face" aria-hidden="true"></span><span class="by" id="myName"></span><button class="btn btn-text small" id="out">Sign Out</button></div>
+    <button class="nav" data-theme-toggle><svg class="i"><use href="#i-theme"/></svg><span></span></button>
+    <a class="btn btn-text small" href="/style-guide">Style Guide</a>
+  </div>
+</nav>
+
+<main id="main">
+  <div class="view" id="library">
+    <div class="head"><h1>Library</h1>
+      <div><button class="btn btn-text phone" id="out2">Sign Out</button><button class="icon-btn phone" data-theme-toggle aria-label="Change Theme"><svg class="i"><use href="#i-theme"/></svg></button>
+      <button class="btn btn-primary" id="add"><svg class="i"><use href="#i-plus"/></svg>Add Books</button></div></div>
+    <input type="file" id="file" accept=".epub,.txt" multiple hidden>
+    <div id="empty" class="empty" hidden><img src="icon-192.png" alt=""><h2>No Books Yet</h2><p>Add an EPUB or TXT file, or drop a few anywhere on this page, and Llarrator will read them to you.</p><button class="btn btn-primary" id="add2">Add Books</button></div>
+    <div id="full">
+      <section class="stats" id="stats" aria-label="Listening stats"></section>
+      <section id="contWrap"><h2>Continue Listening</h2><div class="shelf" id="cont"></div></section>
+      <section><h2>All Books</h2>
+        <div class="tools">
+          <input class="input" id="search" type="search" placeholder="Filter Books" aria-label="Filter Books">
+          <div class="seg" id="filter" role="group" aria-label="Show"></div>
+          <select class="input" id="sort" aria-label="Sort"><option value="played">Recently Played</option><option value="added">Recently Added</option><option value="title">Title</option><option value="author">Author</option></select>
+        </div>
+        <div class="grid" id="grid"></div><p class="dim" id="none" hidden>No books match.</p>
+      </section>
+    </div>
+  </div>
+
+  <div class="view" id="read" hidden>
+    <div class="empty" id="noBook"><img src="icon-192.png" alt=""><h2>Nothing Open</h2><p>Pick a book from your library to start listening.</p><button class="btn btn-primary" data-view="library">Go to Library</button></div>
+    <div class="view-in" id="page" hidden>
+      <div class="head"><div><div class="title" id="rTitle"></div><div class="by" id="rChap"></div></div>
+        <div class="acts">
+          <button class="icon-btn" id="smaller" aria-label="Smaller Text">A&minus;</button><button class="icon-btn" id="bigger" aria-label="Larger Text">A+</button>
+          <button class="icon-btn" id="mark" aria-label="Bookmark This Sentence" title="Bookmark (B)"><svg class="i"><use href="#i-mark"/></svg></button>
+          <button class="icon-btn" id="contents" aria-label="Chapters and Bookmarks" title="Chapters and Bookmarks"><svg class="i"><use href="#i-list"/></svg></button>
+        </div></div>
+      <div id="text"></div>
+    </div>
+  </div>
+
+  <div class="view" id="voices" hidden>
+    <div class="head"><h1>Voices</h1></div>
+    <section><h2>Expression</h2><p class="dim small">How much the voice rises and falls.</p><br><div class="seg" id="expr" role="group" aria-label="Expression"></div></section>
+    <div id="voiceList"></div>
+  </div>
+</main>
+
+<div id="player" hidden>
+  <div class="bar"><i id="pBar"></i></div>
+  <button class="what" data-view="read" aria-label="Open the book"><div class="cover" id="pCover"></div><div><div class="title" id="pTitle"></div><div class="by" id="pSub" role="status"></div></div></button>
+  <div class="mid">
+    <button class="icon-btn" id="prev" aria-label="Previous Sentence" title="Previous Sentence (Left)"><svg class="i"><use href="#i-prev"/></svg></button>
+    <button class="round" id="play" aria-label="Play"><svg class="i"><use href="#i-play"/></svg></button>
+    <button class="icon-btn" id="next" aria-label="Next Sentence" title="Next Sentence (Right)"><svg class="i"><use href="#i-next"/></svg></button>
+    <button class="icon-btn phone" id="more" aria-label="Playback Options"><svg class="i"><use href="#i-more"/></svg></button>
+  </div>
+  <div class="right" id="opts"><span class="mono dim" id="left"></span>
+    <select class="mini" id="speed" aria-label="Speed"></select>
+    <select class="mini" id="sleep" aria-label="Sleep Timer"><option value="">Sleep Timer</option><option value="15">15 Minutes</option><option value="30">30 Minutes</option><option value="45">45 Minutes</option><option value="60">1 Hour</option><option value="chapter">End of Chapter</option></select>
+    <button class="mini" id="voiceBtn" data-view="voices" aria-label="Change Voice"></button>
+  </div>
+</div>
+
+<dialog id="drawer" aria-label="Chapters and Bookmarks"><div class="head"><div class="seg" id="tabs" role="group"><button data-tab="chapters">Chapters</button><button data-tab="bookmarks">Bookmarks</button></div><button class="icon-btn" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div><div class="list" id="list"></div></dialog>
+<dialog id="phoneOpts" aria-label="Playback Options"><div class="head"><h2>Playback</h2><button class="icon-btn" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div><div class="stack" id="phoneSlot"></div></dialog>
+<dialog id="details" aria-label="Book Details"></dialog>
+<div id="toast" role="alert" hidden></div>
+<div id="dropzone" hidden>Drop Your Books</div>
+<script src="app.js"></script>
+</body>
+</html>

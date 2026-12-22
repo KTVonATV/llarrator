@@ -1,0 +1,15 @@
+.venv/
+.tools/
+.claude/
+models/
+library/
+exports/
+testbook/
+samples/
+samples2/
+experiments/
+__pycache__/
+*.part
+.env
+*.log
+DEPLOY.local.md

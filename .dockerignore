@@ -1,0 +1,7 @@
+*
+!*.py
+!web
+!starter
+!requirements.txt
+!LICENSE
+make_*.py
