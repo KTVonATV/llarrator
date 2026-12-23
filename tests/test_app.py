@@ -31,7 +31,7 @@ def sign_in(who):
     return st, d, (c[0].split(";")[0] if c else ""), pin, c
 
 
-paths = [("GET", p) for p in ("/api/home", "/api/preview?voice=ryan&expression=lively", "/api/export", "/api/books/8920c32185106b53", "/api/books/8920c32185106b53/cover", "/api/books/8920c32185106b53/download", "/api/speech/8920c32185106b53/0/0?voice=ryan&expression=lively")]
+paths = [("GET", p) for p in ("/api/home", "/api/preview?voice=norman&expression=lively", "/api/export", "/api/books/8920c32185106b53", "/api/books/8920c32185106b53/cover", "/api/books/8920c32185106b53/download", "/api/speech/8920c32185106b53/0/0?voice=norman&expression=lively")]
 paths += [("POST", p) for p in ("/api/books", "/api/settings", "/api/books/8920c32185106b53/progress", "/api/books/8920c32185106b53/details", "/api/books/8920c32185106b53/export")] + [("DELETE", "/api/books/8920c32185106b53"), ("DELETE", "/api/export")]
 ok("everything needs sign-in", all(call(m, p, b"{}" if m == "POST" else None)[0] == 401 for m, p in paths))
 ok("made-up session refused", call("GET", "/api/home", cookie="llarrator_session=nope")[0] == 401)
@@ -71,7 +71,7 @@ ok("shared links show a card, without signing in", 'og:image" content="https://b
 
 # Speech
 import struct, subprocess, time
-def speech(ch, s, voice="ryan"):
+def speech(ch, s, voice="norman"):
     st, raw, _ = call("GET", f"/api/speech/{fake.ALICE}/{ch}/{s}?voice={voice}&expression=lively", cookie=owner)
     if st != 200: return st, raw, b""
     if isinstance(raw, dict): return 500, raw, b""
@@ -86,7 +86,7 @@ def seconds(sound):
     return len(out) / 48000, np.frombuffer(out, "<i2")
 import numpy as np
 book = fake.S.library.get(fake.ALICE)
-for voice in ("ryan", "pocket_michael"):
+for voice in ("norman", "pocket_michael"):
     if not fake.S.voices.have(fake.S.VOICES[voice][0]): print("skip", voice, "(not downloaded)"); continue
     spot = next((c, i) for c, chap in enumerate(book["chapters"]) for i in range(len(chap["sents"])) if len(fake.S.piece(fake.ALICE, c, i)) == 3)
     st, info, sound = speech(*spot, voice); long, heard_ = seconds(sound)
@@ -101,16 +101,22 @@ for c, chap in enumerate(book["chapters"]):
         n = len(fake.S.piece(fake.ALICE, c, i)); good &= n > 0 and not any(x["p"] for x in chap["sents"][i + 1:i + n]); i += n
     good &= i == len(chap["sents"])
 ok("pieces cover every sentence once and never cross paragraphs", good)
+listed = call("GET", "/api/home", cookie=owner)[1]["voices"]
+ok("Pocket voices come first and every voice says where it comes from", all(v["source"] for v in listed) and [v["group"] for v in listed] == sorted((v["group"] for v in listed), key="Pocket TTS".__ne__))
+fake.S.write_json(data / "users" / "999.json", {"settings": {"voice": "ryan"}, "books": {fake.ALICE: {"ch": 1, "s": 2, "voice": "ryan"}}})
+gone = fake.S.User(999)
+ok("a voice taken off the list falls back to the usual one, keeping the place", gone.data["settings"]["voice"] == gone.place(fake.ALICE)["voice"] == "pocket_michael" and (gone.place(fake.ALICE)["ch"], gone.place(fake.ALICE)["s"]) == (1, 2))
+(data / "users" / "999.json").unlink()
 ok("unknown sentences and voices are refused", speech(0, 99999)[0] == 404 and speech(0, 0, "nope")[0] == 404)
-if fake.S.voices.have("en_US-ryan"):
+if fake.S.voices.have("en_US-norman"):
     import http.client as hc
-    c = hc.HTTPConnection("localhost", 8766); c.request("GET", f"/api/speech/{fake.ALICE}/5/0?voice=ryan&expression=natural", headers={"Cookie": owner}); r = c.getresponse(); r.read(40); r.close(); c.close()
+    c = hc.HTTPConnection("localhost", 8766); c.request("GET", f"/api/speech/{fake.ALICE}/5/0?voice=norman&expression=natural", headers={"Cookie": owner}); r = c.getresponse(); r.read(40); r.close(); c.close()
     t0 = time.time(); st = speech(5, 30)[0]
     ok("skipping ahead stops the speech nobody wants", st == 200 and time.time() - t0 < 40 and not list((data / "speech").glob("*.tmp")))
     parts = fake.S.piece(fake.ALICE, 6, 0); done = []
-    job = threading.Thread(target=lambda: done.append(fake.S.speaker.prepare("ryan", "lively", parts * 4))); job.start(); time.sleep(1)
+    job = threading.Thread(target=lambda: done.append(fake.S.speaker.prepare("norman", "lively", parts * 4))); job.start(); time.sleep(1)
     st = speech(6, 0)[0]; job.join()
-    ok("reading ahead gives way to a listener", st == 200 and done == [False] and fake.S.speaker.prepare("ryan", "lively", parts) and not list((data / "speech").glob("*.tmp")))
+    ok("reading ahead gives way to a listener", st == 200 and done == [False] and fake.S.speaker.prepare("norman", "lively", parts) and not list((data / "speech").glob("*.tmp")))
 count = lambda x: len(x) / 4.2
 long = "I may there discover the wondrous power which attracts the needle and may regulate a thousand celestial observations that require only this voyage to render their seeming eccentricities consistent for ever."
 ok("very long sentences get a breath, short ones don't", fake.S.pocket.breathe(long, count).count(",") == 1 and fake.S.pocket.breathe("In this way—marking it, he spoke.", count) == "In this way, marking it, he spoke.")

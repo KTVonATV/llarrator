@@ -1,7 +1,7 @@
 const $ = id => document.getElementById(id);
 const audio = new Audio(), sample = new Audio();
 let home = { books: [], voices: [], settings: { favorites: [] }, stats: null, export: {} };
-let book = null, id = null, ch = 0, s = 0, voice = 'ryan', expression = 'lively';
+let book = null, id = null, ch = 0, s = 0, voice = 'pocket_michael', expression = 'lively';
 let playing = false, turn = 0, view = 'library', filter = 'All', sleepAt = 0, scrolled = 0;
 let tape = null;   // the speech being played
 
@@ -451,14 +451,15 @@ function showVoice() { $('voiceBtn').textContent = home.voices.find(v => v.id ==
 function changed() { showVoice(); drawVoices(); if (book) { stopTape(); go(ch, s); } }
 function drawVoices() {
   $('expr').replaceChildren(...['natural', 'lively', 'dramatic'].map(k => { const b = el('button', { textContent: k[0].toUpperCase() + k.slice(1), onclick: guard(async () => { expression = k; await post('/api/settings', { expression }); changed(); }) }); b.dataset.v = k; return b; }));
-  press($('expr'), expression); $('exprNote').textContent = home.voices.find(v => v.id === voice)?.natural ? 'How much the voice rises and falls. This voice decides for itself.' : 'How much the voice rises and falls.';
+  press($('expr'), expression);
   const fav = home.settings.favorites;
   const card = v => el('div', { class: 'voice' + (v.id === voice ? ' on' : '') },
     el('button', { class: 'icon-btn', 'aria-label': 'Preview ' + v.label, title: 'Preview', onclick: () => { pause(); toast(`${v.label} is warming up...`); sample.src = '/api/preview?' + how(v.id); sample.play().then(() => { $('toast').hidden = true; }).catch(e => { if (e.name !== 'AbortError') toast("Couldn't play that preview.", true); }); } }, icon('play')),
-    el('button', { class: 'pick', 'aria-pressed': v.id === voice, onclick: guard(async () => { voice = v.id; await post('/api/settings', { voice }); changed(); toast(`${v.label} is reading now.`); }) }, v.label),
+    el('button', { class: 'pick', 'aria-pressed': v.id === voice, onclick: guard(async () => { voice = v.id; await post('/api/settings', { voice }); changed(); toast(`${v.label} is reading now.`); }) }, v.label, el('span', { class: 'dim small', textContent: v.source })),
     el('button', { class: 'icon-btn', 'aria-label': 'Favorite ' + v.label, 'aria-pressed': fav.includes(v.id), onclick: guard(async () => { home.settings.favorites = fav.includes(v.id) ? fav.filter(x => x !== v.id) : [...fav, v.id]; await post('/api/settings', { favorites: home.settings.favorites }); drawVoices(); }) }, icon('star')));
+  const about = { 'Pocket TTS': 'The most natural voices, made by Kyutai.', Piper: 'Lighter voices from the Open Home Foundation. Quicker to start when the server is busy.' };
   const groups = [['Favorites', home.voices.filter(v => fav.includes(v.id))], ...[...new Set(home.voices.map(v => v.group))].map(g => [g, home.voices.filter(v => v.group === g)])];
-  $('voiceList').replaceChildren(...groups.filter(g => g[1].length).map(([g, vs]) => el('section', {}, el('h2', { textContent: g }), el('div', { class: 'voices' }, ...vs.map(card)))));
+  $('voiceList').replaceChildren(...groups.filter(g => g[1].length).map(([g, vs]) => el('section', {}, el('h2', { textContent: g }), about[g] ? el('p', { class: 'dim small about', textContent: about[g] }) : '', el('div', { class: 'voices' }, ...vs.map(card)))));
 }
 
 /* Keys and media buttons */

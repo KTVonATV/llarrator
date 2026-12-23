@@ -43,7 +43,7 @@ def fill(files):
     """Get every missing voice, first ones first."""
     todo = [f for f in dict.fromkeys(files) if not have(f)]
     if todo:
-        print(f"Downloading {len(todo)} voices, up to 1.3 GB. You can start listening after the first.", flush=True)
+        print(f"Downloading {len(todo)} voices, up to 0.7 GB. You can start listening after the first.", flush=True)
     for wait in (5, 30, 120, 600, 0):
         for f in list(todo):
             try:

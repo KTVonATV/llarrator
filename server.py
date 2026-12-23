@@ -38,36 +38,25 @@ PUBLIC = urlparse(os.environ.get("PUBLIC_ORIGIN", ""))  # such as https://llarra
 HOSTS = {f"localhost:{PORT}", f"127.0.0.1:{PORT}", PUBLIC.netloc} - {""}
 MAX_UPLOAD = 200_000_000
 
-# Kyutai's Pocket TTS voices that may be used freely, and what makes each as loud as the others
+# Kyutai's Pocket TTS voices that may be used freely: name, what makes each as loud as the others, whose voice it is
+VCTK, DONATED, LIBRIVOX = "VCTK speech collection", "Donated to Kyutai", "LibriVox reader"
 POCKET = dict(
-    michael=("Michael", 0.9), george=("George", 0.96), vera=("Vera", 0.92), charles=("Charles", 1.19),
-    paul=("Paul", 0.91), anna=("Anna", 0.79), jane=("Jane", 1.02), mary=("Mary", 0.84),
-    eve=("Eve", 0.97), fantine=("Fantine", 0.9), eponine=("Eponine", 0.82), azelma=("Azelma", 0.91),
-    alba=("Alba Mackenna", 0.75), marius=("Marius", 1.76), javert=("Javert", 2.03), bill_boerst=("Bill Boerst", 1.55),
-    peter_yearsley=("Peter Yearsley", 1.97), stuart_bell=("Stuart Bell", 3.34), caro_davy=("Caro Davy", 1.39),
+    michael=("Michael", 0.9, VCTK), george=("George", 0.96, VCTK), vera=("Vera", 0.92, VCTK), charles=("Charles", 1.19, VCTK),
+    paul=("Paul", 0.91, VCTK), anna=("Anna", 0.79, VCTK), jane=("Jane", 1.02, VCTK), mary=("Mary", 0.84, VCTK),
+    eve=("Eve", 0.97, VCTK), fantine=("Fantine", 0.9, VCTK), eponine=("Eponine", 0.82, VCTK), azelma=("Azelma", 0.91, VCTK),
+    alba=("Alba MacKenna", 0.75, "Voice actor"), marius=("Marius", 1.76, DONATED), javert=("Javert", 2.03, DONATED),
+    bill_boerst=("Bill Boerst", 1.55, LIBRIVOX), peter_yearsley=("Peter Yearsley", 1.97, LIBRIVOX),
+    stuart_bell=("Stuart Bell", 3.34, LIBRIVOX), caro_davy=("Caro Davy", 1.39, LIBRIVOX),
 )
-# id: (model file, speaker number or None, label, group). Best voices first.
+# id: (model file, speaker number or None, label, what makes it, whose voice it is). Best voices first.
 VOICES = OrderedDict(
-    **{f"pocket_{k}": (f"pocket/{k}", None, label, "Most Natural") for k, (label, _) in POCKET.items()},
-    ryan=("en_US-ryan", None, "Ryan", "American"),
-    hfc_male=("en_US-hfc_male", None, "Harris", "American"),
-    hfc_female=("en_US-hfc_female", None, "Faith", "American"),
-    lessac=("en_US-lessac", None, "Lessac", "American"),
-    bryce=("en_US-bryce", None, "Bryce", "American"),
-    norman=("en_US-norman", None, "Norman, deep", "American"),
-    joe=("en_US-joe", None, "Joe, deep", "American"),
-    john=("en_US-john", None, "John, deep", "American"),
-    kristin=("en_US-kristin", None, "Kristin", "American"),
-    amy=("en_US-amy", None, "Amy, calm", "American"),
-    northern=("en_GB-northern_english_male", None, "Northern English", "British"),
-    cori=("en_GB-cori", None, "Cori", "British"),
-    alba=("en_GB-alba", None, "Alba, Scottish", "British"),
-    jenny=("en_GB-jenny_dioco", None, "Jenny", "British"),
-    alan=("en_GB-alan", None, "Alan, calm and deep", "British"),
-    vctk28=("en_GB-vctk", 28, "Speaker 28", "British"),
-    vctk7=("en_GB-vctk", 7, "Speaker 7", "British"),
-    **{f"libri{n}": ("en_US-libritts_r", n, f"Reader {n}{d}", "Volunteer audiobook readers")
-       for n, d in ((105, ", deep"), (738, ", deep"), (296, ", deep"), (405, ""), (158, ""), (411, ""), (562, ", high"), (819, ", high"))},
+    **{f"pocket_{k}": (f"pocket/{k}", None, label, "Pocket TTS", source) for k, (label, _, source) in POCKET.items()},
+    norman=("en_US-norman", None, "Norman, deep", "Piper", LIBRIVOX),
+    joe=("en_US-joe", None, "Joe, deep", "Piper", "Open Home Foundation"),
+    kristin=("en_US-kristin", None, "Kristin", "Piper", LIBRIVOX),
+    cori=("en_GB-cori", None, "Cori, British", "Piper", LIBRIVOX),
+    northern=("en_GB-northern_english_male", None, "Northern English", "Piper", "Google speech collection"),
+    libri105=("en_US-libritts_r", 105, "Reader 105, deep", "Piper", LIBRIVOX),
 )
 # How far to stretch the natural rise and fall of the voice
 DEFAULT_VOICE = "pocket_michael"
@@ -135,7 +124,7 @@ class Speaker:
         """Read [(text, pause after it)] out loud. Yields sound as it is made, and lists of where sentences start.
 
         Only one at a time: hold the lock."""
-        file, speaker, _, _ = VOICES[voice]
+        file, speaker = VOICES[voice][:2]
         sr, texts = self.rate(voice), [text for text, _ in parts]
         yield np.zeros(int(sr * LEAD), np.float32)
         if file.startswith("pocket/"):
@@ -512,6 +501,8 @@ class User:
         self.file.parent.mkdir(exist_ok=True)
         self.data = {"books": {}, "days": {}, **read_json(self.file, {})}
         self.data["settings"] = {"favorites": [], "voice": DEFAULT_VOICE, "expression": "lively", "speed": 1, **self.data.get("settings", {})}
+        if self.data["settings"]["voice"] not in VOICES:  # it was taken off the list
+            self.data["settings"]["voice"] = DEFAULT_VOICE
 
     def save(self):
         write_json(self.file, self.data)
@@ -798,7 +789,7 @@ class Handler(BaseHTTPRequestHandler):
 
         if m == "GET" and path == "/api/home":
             return self.reply({"me": {"name": me["name"], "owner": me["owner"]}, "books": mine.listing(), "stats": mine.stats(), "settings": mine.data["settings"], "export": exporter.state,
-                               "voices": [{"id": k, "label": v[2], "group": v[3], "natural": k.startswith("pocket_")} for k, v in VOICES.items() if voices.have(v[0])]})
+                               "voices": [{"id": k, "label": v[2], "group": v[3], "source": v[4]} for k, v in VOICES.items() if voices.have(v[0])]})
         if m == "GET" and path == "/api/preview":
             return self.reply(speaker.preview(q["voice"], q["expression"]), "audio/wav")
         if path == "/api/export" and m in ("GET", "DELETE"):

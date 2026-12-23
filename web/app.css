@@ -144,6 +144,8 @@ section > h2 { margin-bottom: 12px; }
 .voice { display: flex; align-items: center; gap: 4px; padding: 6px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--bg-surface); }
 .voice.on { border-color: var(--accent-primary); background: var(--accent-soft); }
 .voice .pick { flex: 1; min-width: 0; min-height: 40px; border: 0; background: none; text-align: left; font-weight: 600; padding: 0 6px; }
+.voice .pick span { display: block; font-weight: 400; }
+.about { margin-bottom: 12px; }
 
 /* Player */
 #player { position: fixed; inset: auto 0 var(--nav); height: var(--player); background: var(--bg-surface); border-top: 1px solid var(--border-subtle); display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px; padding: 0 16px; z-index: 5; }

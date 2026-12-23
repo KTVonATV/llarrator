@@ -23,7 +23,7 @@ A sibling of [Llibro](https://github.com/jbuxxy/llibro), [LlamaAmp](https://gith
 | Area | What's there |
 |---|---|
 | Books | EPUB (without DRM) and TXT. Twelve classics come with it: remove any you don't want and they stay gone |
-| Voices | 19 natural voices made with [Pocket TTS](https://github.com/kyutai-labs/pocket-tts) and 25 lighter ones made with [Piper](https://github.com/OHF-Voice/piper1-gpl), all on your own CPU. Speeds from 0.75x to 2.5x, and natural, lively or dramatic expression for the Piper voices |
+| Voices | 19 natural voices made with [Pocket TTS](https://github.com/kyutai-labs/pocket-tts) and 6 lighter ones made with [Piper](https://github.com/OHF-Voice/piper1-gpl), all on your own CPU. Speeds from 0.75x to 2.5x, and natural, lively or dramatic expression for the Piper voices |
 | Reading | One unbroken stream, prepared about 20 minutes ahead so a busy server doesn't interrupt. Follows along sentence by sentence. Chapters, bookmarks, sleep timer, text size, pronunciation fixes |
 | Covers | Books without a cover get one by themselves. Pick another from Apple Books, Open Library or Google Books |
 | People | Sign in with Plex, or scan a QR code. Everyone has their own place, bookmarks, stats and favorite voices |
@@ -56,7 +56,7 @@ volumes:
 docker compose up -d
 ```
 
-Then open `PUBLIC_ORIGIN` and sign in with Plex. The voices (1.4 GB) download on the first start, and you can listen as soon as the first one is in.
+Then open `PUBLIC_ORIGIN` and sign in with Plex. The voices (0.7 GB) download on the first start, and you can listen as soon as the first one is in.
 
 - **Machine ID:** open `http://<plex>:32400/identity` and copy `machineIdentifier`. Only people with access to that server can sign in, and its owner manages the library.
 - **Address:** Llarrator answers only at `PUBLIC_ORIGIN` and `localhost`. On a home network without a domain, use something like `http://192.168.1.10:3007`.
