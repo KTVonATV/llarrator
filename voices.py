@@ -3,22 +3,34 @@ import os, sys, time
 from pathlib import Path
 from urllib.request import urlopen
 
-SITE = "https://huggingface.co/rhasspy/piper-voices/resolve/main/en"
+PIPER = "https://huggingface.co/rhasspy/piper-voices/resolve/main/en"
+POCKET = "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve"
+POCKET_VERSION, TOKENIZER_VERSION = "a7056f505a4a8ca72d8b5fb1440071d6f1a35739", "00eac05ed3d16bdc3f6b5d598874019c34a89214"
 MODELS = Path(os.environ.get("LLARRATOR_MODELS", Path(__file__).parent / "models"))
 
 
+def parts(file):
+    """The files a voice needs, as (address, where it goes), biggest last."""
+    if file.startswith("pocket/"):
+        name = file[7:]
+        return [(f"{POCKET}/{TOKENIZER_VERSION}/languages/english/tokenizer.json", MODELS / "pocket/tokenizer.json"),
+                (f"{POCKET}/{POCKET_VERSION}/languages/english/embeddings/{name}.safetensors", MODELS / f"pocket/{name}.safetensors"),
+                (f"{POCKET}/{POCKET_VERSION}/languages/english/model.safetensors", MODELS / "pocket/model.safetensors")]
+    region, name = file.split("-", 1)
+    return [(f"{PIPER}/{region}/{name}/medium/{file}-medium.{ext}", MODELS / f"{file}-medium.{ext}") for ext in ("onnx.json", "onnx")]
+
+
 def have(file):
-    return (MODELS / f"{file}-medium.onnx").exists()
+    return all(p.exists() for _, p in parts(file))
 
 
 def get(file):
-    region, name = file.split("-", 1)
-    for ext in ("onnx.json", "onnx"):  # the model comes last, so having it means having both
-        target = MODELS / f"{file}-medium.{ext}"
+    for url, target in parts(file):
         if target.exists():
             continue
+        target.parent.mkdir(parents=True, exist_ok=True)
         part = target.with_name(target.name + ".part")
-        with urlopen(f"{SITE}/{region}/{name}/medium/{target.name}", timeout=60) as r, open(part, "wb") as f:
+        with urlopen(url, timeout=60) as r, open(part, "wb") as f:
             size = 0
             while chunk := r.read(1 << 20):
                 size += f.write(chunk)
@@ -31,8 +43,7 @@ def fill(files):
     """Get every missing voice, first ones first."""
     todo = [f for f in dict.fromkeys(files) if not have(f)]
     if todo:
-        MODELS.mkdir(parents=True, exist_ok=True)
-        print(f"Downloading {len(todo)} voice files (about {65 * len(todo)} MB). You can start listening after the first.", flush=True)
+        print(f"Downloading {len(todo)} voices, up to 1.3 GB. You can start listening after the first.", flush=True)
     for wait in (5, 30, 120, 600, 0):
         for f in list(todo):
             try:

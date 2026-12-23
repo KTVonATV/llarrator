@@ -42,4 +42,5 @@ S.library.stock()
 S.library.index[ALICE].update(ch=2, s=4, voice="ryan", expression="lively", speed=1)  # as saved before sign-in existed
 srv = ThreadingHTTPServer(("127.0.0.1", 8766), S.Handler)
 if __name__ == "__main__":
+    threading.Thread(target=S.reader.run, daemon=True).start()
     srv.serve_forever()

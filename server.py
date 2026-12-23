@@ -2,7 +2,7 @@
 
 Answers on this computer only, unless HOST and PUBLIC_ORIGIN say otherwise.
 """
-import atexit, gzip, hashlib, io, json, os, re, signal, subprocess, sys, threading, time, wave
+import atexit, gzip, hashlib, io, json, os, queue, re, signal, struct, subprocess, sys, tempfile, threading, time, wave
 from collections import OrderedDict
 from datetime import date, timedelta
 from http.cookies import CookieError, SimpleCookie
@@ -16,7 +16,7 @@ import parselmouth
 from parselmouth.praat import call
 from piper import PiperVoice, SynthesisConfig
 import onnxruntime
-import covers, voices
+import covers, pocket, voices
 from auth import SESSION_DAYS, Auth, AuthError
 from book import BookError, cover, parse
 
@@ -38,8 +38,17 @@ PUBLIC = urlparse(os.environ.get("PUBLIC_ORIGIN", ""))  # such as https://llarra
 HOSTS = {f"localhost:{PORT}", f"127.0.0.1:{PORT}", PUBLIC.netloc} - {""}
 MAX_UPLOAD = 200_000_000
 
-# id: (model file, speaker number or None, label, accent). Liveliest voices first.
+# Kyutai's Pocket TTS voices that may be used freely, and what makes each as loud as the others
+POCKET = dict(
+    michael=("Michael", 0.9), george=("George", 0.96), vera=("Vera", 0.92), charles=("Charles", 1.19),
+    paul=("Paul", 0.91), anna=("Anna", 0.79), jane=("Jane", 1.02), mary=("Mary", 0.84),
+    eve=("Eve", 0.97), fantine=("Fantine", 0.9), eponine=("Eponine", 0.82), azelma=("Azelma", 0.91),
+    alba=("Alba Mackenna", 0.75), marius=("Marius", 1.76), javert=("Javert", 2.03), bill_boerst=("Bill Boerst", 1.55),
+    peter_yearsley=("Peter Yearsley", 1.97), stuart_bell=("Stuart Bell", 3.34), caro_davy=("Caro Davy", 1.39),
+)
+# id: (model file, speaker number or None, label, group). Best voices first.
 VOICES = OrderedDict(
+    **{f"pocket_{k}": (f"pocket/{k}", None, label, "Most Natural") for k, (label, _) in POCKET.items()},
     ryan=("en_US-ryan", None, "Ryan", "American"),
     hfc_male=("en_US-hfc_male", None, "Harris", "American"),
     hfc_female=("en_US-hfc_female", None, "Faith", "American"),
@@ -61,9 +70,14 @@ VOICES = OrderedDict(
        for n, d in ((105, ", deep"), (738, ", deep"), (296, ", deep"), (405, ""), (158, ""), (411, ""), (562, ", high"), (819, ", high"))},
 )
 # How far to stretch the natural rise and fall of the voice
+DEFAULT_VOICE = "pocket_michael"
 EXPRESSION = {"natural": 1, "lively": 1.25, "dramatic": 1.5}
 LOUDNESS = 0.105
 GAINS = DATA / "volumes.json"  # measured once per voice
+SPEECH = DATA / "speech"  # what was read lately, so going back is instant
+SPEECH_MAX = int(os.environ.get("SPEECH_CACHE_MB", 1000)) * 1_000_000
+LEAD = 0.12  # quiet before each piece, so no player can clip the first word
+PIECE = 200  # characters: a few sentences read in one breath sound more natural
 SAMPLE = "Here's how I sound. Settle in, get comfortable, and I'll read you a story."
 
 
@@ -82,26 +96,21 @@ def stretch_pitch(a, sr, amount):
     return call(m, "Get resynthesis (overlap-add)").values[0]
 
 
+class Hushed(Exception):
+    """Reading ahead was cut short because someone is listening."""
+
+
 class Speaker:
     def __init__(self):
-        self.lock, self.models, self.cache = threading.Lock(), OrderedDict(), OrderedDict()
+        self.listeners, self.count_lock, self.hush = 0, threading.Lock(), threading.Event()
+        self.lock, self.models, self.previews = threading.Lock(), OrderedDict(), {}
         self.pace = {}  # characters per second, learned while reading
         self.gains = json.loads(GAINS.read_text()) if GAINS.exists() else {}
-
-    def say(self, voice, expression, text, pause=0.22):
-        key = (voice, expression, text, pause)
-        with self.lock:
-            if key not in self.cache:
-                self.cache[key] = self.make(voice, EXPRESSION[expression], text, pause)
-                while len(self.cache) > 150:
-                    self.cache.popitem(last=False)
-            self.cache.move_to_end(key)
-            return self.cache[key]
+        self.saved = 0
+        SPEECH.mkdir(exist_ok=True)
 
     def model(self, file):
         if file not in self.models:
-            if not voices.have(file):
-                raise BookError("This voice is still downloading. Try again in a minute, or pick another.")
             self.models[file] = PiperVoice.load(str(voices.MODELS / f"{file}-medium.onnx"))
             while len(self.models) > 3:  # keep memory use small
                 self.models.popitem(last=False)
@@ -113,31 +122,249 @@ class Speaker:
         parts = [c.audio_float_array for c in model.synthesize(text, SynthesisConfig(speaker_id=speaker))]
         return np.concatenate(parts) if parts else np.zeros(1, np.float32)
 
-    def make(self, voice, amount, text, pause):
+    @staticmethod
+    def check(voice):
+        if not voices.have(VOICES[voice][0]):
+            raise BookError("This voice is still downloading. Try again in a minute, or pick another.")
+
+    def rate(self, voice):
+        file = VOICES[voice][0]
+        return pocket.SR if file.startswith("pocket/") else self.model(file).config.sample_rate
+
+    def make(self, voice, amount, parts, stop=None):
+        """Read [(text, pause after it)] out loud. Yields sound as it is made, and lists of where sentences start.
+
+        Only one at a time: hold the lock."""
         file, speaker, _, _ = VOICES[voice]
-        model = self.model(file)
-        sr = model.config.sample_rate
+        sr, texts = self.rate(voice), [text for text, _ in parts]
+        yield np.zeros(int(sr * LEAD), np.float32)
+        if file.startswith("pocket/"):
+            done = [np.zeros(1, np.float32)]
+            for a in pocket.say(file[7:], " ".join(texts), POCKET[file[7:]][1], stop):
+                done.append(a)
+                yield a
+            if stop and stop.is_set():
+                return
+            whole = np.concatenate(done)
+            self.learn(voice, sum(map(len, texts)), len(whole) / sr)
+            yield [0, *(round(LEAD + x, 3) for x in pocket.starts(whole, texts)[1:])]
+            pause = parts[-1][1]
+            yield np.zeros(int(sr * (pause + (0.1 if pause > 0.1 else 0))), np.float32)
+            return
+        at, marks = LEAD, []
+        for text, pause in parts:
+            if stop and stop.is_set():
+                return
+            a = self.classic(voice, self.model(file), speaker, text, pause, sr, amount)
+            marks.append(round(at, 3) if marks else 0)
+            yield list(marks)
+            yield a
+            at += len(a) / sr
+
+    def learn(self, voice, letters, seconds):
+        if letters > 60:
+            self.pace[voice] = 0.9 * self.pace.get(voice, 15) + 0.1 * letters / max(1, seconds)
+
+    def classic(self, voice, model, speaker, text, pause, sr, amount):
         if voice not in self.gains:  # make every voice equally loud
             t = self.raw(model, speaker, SAMPLE)
             t = t[np.abs(t) > 0.01]
             self.gains[voice] = LOUDNESS / max(0.02, float(np.sqrt(np.mean(t ** 2)))) if len(t) else 1
             GAINS.write_text(json.dumps(self.gains, indent=1))
         a = stretch_pitch(self.raw(model, speaker, text), sr, amount)
-        if len(text) > 60:
-            self.pace[voice] = 0.9 * self.pace.get(voice, 15) + 0.1 * len(text) / (len(a) / sr)
+        self.learn(voice, len(text), len(a) / sr)
         a = np.concatenate([a, np.zeros(int(sr * pause))])
         # Warmth: lift the low end a little, soften the harsh top
         f = np.fft.rfftfreq(len(a), 1 / sr)
         db = 3 * np.exp(-((np.log2(np.maximum(f, 1) / 180)) ** 2) / 1.2) - 4 / (1 + np.exp(-(f - 5000) / 900))
         a = np.fft.irfft(np.fft.rfft(a) * 10 ** (db / 20), len(a)) * self.gains[voice]
         peak = np.abs(a).max()
-        if peak > 0.97:
-            a *= 0.97 / peak
-        out = io.BytesIO()
-        with wave.open(out, "wb") as w:
-            w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr)
-            w.writeframes((a * 32767).astype("<i2").tobytes())
-        return out.getvalue()
+        return a * 0.97 / peak if peak > 0.97 else a
+
+    def wav(self, voice, expression, parts):
+        """The finished sound as (samples per second, 16-bit samples)."""
+        self.check(voice)
+        with self.lock:
+            return self.rate(voice), b"".join(pcm(a) for a in self.make(voice, EXPRESSION[expression], parts) if not isinstance(a, list))
+
+    def preview(self, voice, expression):
+        key = (voice, "" if voice.startswith("pocket_") else expression)
+        if key not in self.previews:
+            sr, sound = self.wav(voice, expression, [(SAMPLE, 0.2)])
+            out = io.BytesIO()
+            with wave.open(out, "wb") as w:
+                w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr)
+                w.writeframes(sound)
+            self.previews[key] = out.getvalue()
+        return self.previews[key]
+
+    def stream(self, voice, expression, parts):
+        """Speech as a series of frames: a kind, a length, then the data.
+
+        Kind "a" is a stretch of MP4 sound. Kind "j" is JSON: how many sentences this covers, where
+        each starts, and "done" in the last one."""
+        self.check(voice)
+        file = self.file(voice, expression, parts)
+        if file.exists():
+            os.utime(file)
+            yield file.read_bytes()
+            return
+        with self.count_lock:
+            self.listeners += 1
+            self.hush.set()
+        try:
+            yield frame({"n": len(parts), "marks": [0]})
+            with self.lock:
+                again = file.exists()  # someone else was having the same page read
+                if not again:
+                    yield from self.record(file, voice, expression, parts, threading.Event())
+            if again:
+                yield file.read_bytes()
+        finally:
+            with self.count_lock:
+                self.listeners -= 1
+
+    def prepare(self, voice, expression, parts):
+        """Make speech for later. False if a listener needs the voice first."""
+        file = self.file(voice, expression, parts)
+        if file.exists():
+            return True
+        with self.lock:
+            with self.count_lock:
+                if self.listeners:
+                    return False
+                self.hush.clear()
+            try:
+                for _ in self.record(file, voice, expression, parts, self.hush):
+                    pass
+            except Hushed:
+                return False
+        return True
+
+    @staticmethod
+    def file(voice, expression, parts):
+        how = "" if voice.startswith("pocket_") else expression
+        return SPEECH / hashlib.sha256(json.dumps([1, voice, how, parts]).encode()).hexdigest()[:40]
+
+    def record(self, file, voice, expression, parts, stop):
+        """Yield the speech and save it, if it gets to the end."""
+        fd, tmp = tempfile.mkstemp(suffix=".tmp", dir=SPEECH)
+        try:
+            with os.fdopen(fd, "wb") as f:
+                for part in self.encode(voice, EXPRESSION[expression], parts, stop):
+                    f.write(part)
+                    yield part
+            os.replace(tmp, file)
+        finally:
+            Path(tmp).unlink(missing_ok=True)
+        self.saved += 1
+        if self.saved % 50 == 1:
+            self.tidy()
+
+    def encode(self, voice, amount, parts, stop):
+        sr, out, size = self.rate(voice), queue.Queue(), 0
+        proc = subprocess.Popen(["ffmpeg", "-v", "error", "-probesize", "32", "-f", "s16le", "-ar", str(sr), "-ac", "1", "-i", "pipe:0", "-c:a", "aac", "-b:a", "64k",
+                                 "-movflags", "empty_moov+default_base_moof", "-frag_duration", "400000", "-flush_packets", "1", "-f", "mp4", "pipe:1"],
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+
+        def feed():
+            nonlocal size
+            marks = [0]
+            try:
+                for a in self.make(voice, amount, parts, stop):
+                    if stop.is_set():
+                        continue
+                    if isinstance(a, list):
+                        marks = a
+                        out.put(frame({"n": len(parts), "marks": marks}))
+                    else:
+                        size += len(a)
+                        proc.stdin.write(pcm(a))
+                        proc.stdin.flush()
+                proc.stdin.close()
+                if stop.is_set():
+                    raise Hushed
+                drain.join()
+                out.put(frame({"n": len(parts), "marks": marks, "seconds": round(size / sr, 3), "done": True}) if proc.wait() == 0 else OSError("ffmpeg could not encode the speech"))
+            except Exception as e:
+                out.put(e)
+            out.put(None)
+
+        def read():
+            while part := proc.stdout.read1(1 << 16):
+                out.put(b"a" + struct.pack(">I", len(part)) + part)
+        drain, feeder = threading.Thread(target=read, daemon=True), threading.Thread(target=feed, daemon=True)
+        drain.start(); feeder.start()
+        try:
+            while (part := out.get()) is not None:
+                if isinstance(part, Exception):
+                    raise part
+                yield part
+        finally:  # also when the listener has skipped ahead or left
+            stop.set()
+            if proc.poll() is None:
+                proc.kill()
+            feeder.join()
+            drain.join()
+            proc.wait()
+            proc.stdout.close()
+
+    @staticmethod
+    def tidy():
+        """Forget the speech nobody has listened to for longest."""
+        files = sorted(((s.st_mtime, s.st_size, f) for f in SPEECH.iterdir() for s in [f.stat()] if f.suffix != ".tmp"), reverse=True)
+        total = 0
+        for _, size, f in files:
+            total += size
+            if total > SPEECH_MAX:
+                f.unlink(missing_ok=True)
+
+
+class ReadAhead:
+    """Quietly prepares the next pages from where someone is, so a busy moment later can't interrupt."""
+    FAR = 20 * 60 * 15  # characters, about 20 minutes
+
+    def __init__(self):
+        self.goal, self.news = None, threading.Event()
+
+    def aim(self, bid, place):
+        self.goal = (bid, place["ch"], place["s"], place["voice"], place["expression"])
+        self.news.set()
+
+    def run(self):
+        os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), 10)  # everything else goes first
+        while True:
+            self.news.wait()
+            self.news.clear()
+            try:
+                self.walk(*self.goal)
+            except (KeyError, IndexError):
+                pass  # the book was removed
+            except Exception as e:
+                print("reading ahead failed:", repr(e), file=sys.stderr, flush=True)
+
+    def walk(self, bid, ch, s, voice, expression):
+        if not voices.have(VOICES[voice][0]):
+            return
+        chapters, size = library.get(bid)["chapters"], 0
+        while size < self.FAR and ch < len(chapters) and not self.news.is_set():
+            parts = piece(bid, ch, s)
+            if not speaker.prepare(voice, expression, parts):
+                self.news.wait(2)
+                continue
+            size += sum(len(text) for text, _ in parts)
+            s += len(parts)
+            if s >= len(chapters[ch]["sents"]):
+                ch, s = ch + 1, 0
+
+
+def pcm(a):
+    return (np.clip(a, -1, 1) * 32767).astype("<i2").tobytes()
+
+
+def frame(d):
+    b = json.dumps(d).encode()
+    return b"j" + struct.pack(">I", len(b)) + b
 
 
 def write_json(path, obj):
@@ -284,7 +511,7 @@ class User:
         self.lock, self.file = threading.RLock(), DATA / "users" / f"{int(uid)}.json"
         self.file.parent.mkdir(exist_ok=True)
         self.data = {"books": {}, "days": {}, **read_json(self.file, {})}
-        self.data["settings"] = {"favorites": [], "voice": "ryan", "expression": "lively", "speed": 1, **self.data.get("settings", {})}
+        self.data["settings"] = {"favorites": [], "voice": DEFAULT_VOICE, "expression": "lively", "speed": 1, **self.data.get("settings", {})}
 
     def save(self):
         write_json(self.file, self.data)
@@ -310,7 +537,7 @@ class User:
     def place(self, bid):
         p = {"ch": 0, "s": 0, "played": 0, "finished": False, "bookmarks": [], **{k: self.data["settings"][k] for k in ("voice", "expression", "speed")}, **self.data["books"].get(bid, {})}
         if p["voice"] not in VOICES:
-            p["voice"] = "ryan"
+            p["voice"] = DEFAULT_VOICE
         return p
 
     def progress(self, bid, d):
@@ -456,7 +683,7 @@ class CoverPicker:
             raise BookError("That cover couldn't be loaded. Try another.")
 
 
-speaker, library = Speaker(), Library()
+speaker, library, reader = Speaker(), Library(), ReadAhead()
 picker = CoverPicker()
 exporter = Exporter()
 auth = Auth(DATA, read_json, write_json)
@@ -528,6 +755,26 @@ class Handler(BaseHTTPRequestHandler):
             while chunk := f.read(1 << 20):
                 self.wfile.write(chunk)
 
+    def send_speech(self, frames):
+        part = next(frames)  # problems with the request show up here, before anything is sent
+        self.send_response(200)
+        for k, v in (("Content-Type", "application/octet-stream"), ("Transfer-Encoding", "chunked"), ("Cache-Control", "no-store"),
+                     ("X-Accel-Buffering", "no"), ("X-Content-Type-Options", "nosniff")):
+            self.send_header(k, v)
+        self.end_headers()
+        try:
+            while part:
+                self.wfile.write(b"%x\r\n%b\r\n" % (len(part), part))
+                part = next(frames, None)
+            self.wfile.write(b"0\r\n\r\n")
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+            self.close_connection = True
+        except Exception as e:  # the missing end tells the page to ask again
+            print("speech failed:", repr(e), file=sys.stderr, flush=True)
+            self.close_connection = True
+        finally:
+            frames.close()
+
     def route(self):
         u = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
@@ -551,9 +798,9 @@ class Handler(BaseHTTPRequestHandler):
 
         if m == "GET" and path == "/api/home":
             return self.reply({"me": {"name": me["name"], "owner": me["owner"]}, "books": mine.listing(), "stats": mine.stats(), "settings": mine.data["settings"], "export": exporter.state,
-                               "voices": [{"id": k, "label": v[2], "group": v[3]} for k, v in VOICES.items() if voices.have(v[0])]})
+                               "voices": [{"id": k, "label": v[2], "group": v[3], "natural": k.startswith("pocket_")} for k, v in VOICES.items() if voices.have(v[0])]})
         if m == "GET" and path == "/api/preview":
-            return self.reply(speaker.say(q["voice"], q["expression"], SAMPLE), "audio/wav")
+            return self.reply(speaker.preview(q["voice"], q["expression"]), "audio/wav")
         if path == "/api/export" and m in ("GET", "DELETE"):
             if m == "DELETE":
                 if owner_only() is not True:
@@ -571,6 +818,7 @@ class Handler(BaseHTTPRequestHandler):
             meta = library.index[bid]
             if m == "POST" and what == "progress":
                 mine.progress(bid, json.loads(self.body()))
+                reader.aim(bid, mine.place(bid))
                 return self.reply({})
             if m == "POST" and what == "edit":
                 mine.edit(bid, json.loads(self.body()))
@@ -597,15 +845,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply({})
             if m == "GET" and not what:
                 p = mine.place(bid)
+                reader.aim(bid, p)
                 return self.reply({**library.get(bid), "title": meta["title"], "author": meta["author"], "place": p,
                                    "pace": speaker.pace.get(p["voice"], 15), "cover": library.art(bid)})
             if m == "GET" and what == "cover" and (DATA / f"{bid}.jpg").exists():
                 return self.reply((DATA / f"{bid}.jpg").read_bytes(), "image/jpeg")
             if m == "GET" and what == "download" and export_name(meta).exists():
                 return self.send_book(export_name(meta))
-        if m == "GET" and (r := re.fullmatch(r"/api/audio/([0-9a-f]{16})/(\d+)/(\d+)", path)):
-            text, pause = line(r[1], int(r[2]), int(r[3]))
-            return self.reply(speaker.say(q["voice"], q["expression"], text, pause), "audio/wav")
+        if m == "GET" and (r := re.fullmatch(r"/api/speech/([0-9a-f]{16})/(\d+)/(\d+)", path)):
+            return self.send_speech(speaker.stream(q["voice"], q["expression"], piece(r[1], int(r[2]), int(r[3]))))
         self.reply({"error": "Not found"}, code=404)
 
     def cookie(self, name):
@@ -654,6 +902,24 @@ def line(bid, ch, i):
     return fix_words(text, library.index[bid]["fixes"]), pause
 
 
+def piece(bid, ch, s):
+    """The sentences to read in one go, starting with this one: the rest of its part of the paragraph."""
+    sents = library.get(bid)["chapters"][ch]["sents"]
+    sents[s]
+    first = s
+    while first and not sents[first]["p"]:
+        first -= 1
+    size, end = 0, first
+    while end < len(sents) and (end == first or not sents[end]["p"]):
+        if size and size + len(sents[end]["t"]) > PIECE:
+            if end > s:
+                break
+            size = 0
+        size += len(sents[end]["t"])
+        end += 1
+    return [line(bid, ch, i) for i in range(s, end)]
+
+
 if __name__ == "__main__":
     try:
         srv = ThreadingHTTPServer((os.environ.get("HOST", "127.0.0.1"), PORT), Handler)
@@ -664,6 +930,9 @@ if __name__ == "__main__":
     if os.environ.get("STARTER_BOOKS", "1") != "0":
         threading.Thread(target=library.stock, daemon=True).start()
     threading.Thread(target=voices.fill, args=([v[0] for v in VOICES.values()],), daemon=True).start()
+    for f in SPEECH.glob("*.tmp"):  # left behind if the power went out
+        f.unlink()
+    threading.Thread(target=reader.run, daemon=True).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

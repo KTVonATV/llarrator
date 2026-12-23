@@ -1,10 +1,9 @@
 const $ = id => document.getElementById(id);
 const audio = new Audio(), sample = new Audio();
-const AHEAD = 6;
 let home = { books: [], voices: [], settings: { favorites: [] }, stats: null, export: {} };
 let book = null, id = null, ch = 0, s = 0, voice = 'ryan', expression = 'lively';
 let playing = false, turn = 0, view = 'library', filter = 'All', sleepAt = 0, scrolled = 0;
-let ready = new Map(), pump = null;   // sentences already turned into speech
+let tape = null;   // the speech being played
 
 /* Helpers */
 async function api(path, opts = {}) {
@@ -188,7 +187,7 @@ function details(bid) {
         const fixes = {}; for (const r of rows.children) { const [w, y] = r.querySelectorAll('input'); if (w.value.trim() && y.value.trim()) fixes[w.value.trim()] = y.value.trim(); }
         act({ title: title.value, author: author.value, fixes }, 'Saved.', `/api/books/${bid}/details`)(); } })),
       el('hr'),
-      el('div', { class: 'field' }, el('span', { class: 'label', textContent: 'Audiobook File' }), el('span', { class: 'dim small', textContent: `Saves the whole book as a chaptered .m4b in the ${voiceName} voice. This can take an hour or more, and you can keep listening.` }), out),
+      el('div', { class: 'field' }, el('span', { class: 'label', textContent: 'Audiobook File' }), el('span', { class: 'dim small', textContent: `Saves the whole book as a chaptered .m4b in the ${voiceName} voice. This can take many hours for a long book, and you can keep listening.` }), out),
       el('hr'),
       el('div', { class: 'row' }, el('button', { class: 'btn', textContent: b.finished ? 'Mark as Unfinished' : 'Mark as Finished', onclick: act({ finished: !b.finished }, 'Updated.') }),
         el('button', { class: 'btn', textContent: 'Start Over', onclick: act({ restart: true }, 'Back to the beginning.') }),
@@ -199,18 +198,18 @@ function details(bid) {
 }
 
 /* Opening a book */
-function unload() { pause(); clearReady(); book = id = null; $('player').hidden = $('page').hidden = true; $('noBook').hidden = false; document.title = 'Llarrator'; }
+function unload() { pause(); stopTape(); book = id = null; $('player').hidden = $('page').hidden = true; $('noBook').hidden = false; document.title = 'Llarrator'; }
 async function load(bid, again) {
   if (bid === id && !again) return;
   const b = await (await api('/api/books/' + bid)).json();
-  if (book) { pause(); clearReady(); }
-  audio.removeAttribute('src');
+  if (book) pause();
+  stopTape();
   book = b; id = bid; ch = b.place.ch; s = b.place.s; voice = b.place.voice; expression = b.place.expression;
   $('speed').value = b.place.speed;
   $('rTitle').textContent = $('pTitle').textContent = b.title; document.title = b.title + ' · Llarrator';
   $('pCover').replaceChildren(...coverOf({ ...b, id: bid }).childNodes);
   $('player').hidden = $('page').hidden = false; $('noBook').hidden = true;
-  showVoice(); draw(); prefetch();
+  showVoice(); draw(); newTape();
   if (navigator.mediaSession) navigator.mediaSession.metadata = new MediaMetadata({ title: b.title, artist: b.author, album: 'Llarrator', artwork: [{ src: b.cover ? `/api/books/${bid}/cover?v=${b.cover}` : '/icon-512.png' }] });
 }
 async function start(bid) { await load(bid); play(); }
@@ -247,40 +246,152 @@ $('text').onclick = e => { const i = e.target.dataset?.i; if (i !== undefined &&
 function after([c, i]) { return i + 1 < book.chapters[c].sents.length ? [c, i + 1] : c + 1 < book.chapters.length ? [c + 1, 0] : null; }
 function before([c, i]) { return i ? [c, i - 1] : c ? [c - 1, book.chapters[c - 1].sents.length - 1] : null; }
 const how = (v = voice) => new URLSearchParams({ voice: v, expression });
-function clearReady() { pump?.abort(); pump = null; for (const u of ready.values()) URL.revokeObjectURL(u); ready.clear(); }
-// Fetch the current sentence and the next few, one at a time and in order
-async function prefetch() {
-  pump?.abort(); const me = pump = new AbortController(), bid = id;
-  const want = []; for (let p = [ch, s]; p && want.length < AHEAD; p = after(p)) want.push(p.join('/'));
-  for (const [k, u] of ready) if (!want.includes(k)) { URL.revokeObjectURL(u); ready.delete(k); }
-  try {
-    for (const k of want) {
-      if (ready.has(k)) continue;
-      const blob = await (await api(`/api/audio/${bid}/${k}?${how()}`, { signal: me.signal })).blob();
-      if (me.signal.aborted) return;
-      ready.set(k, URL.createObjectURL(blob)); dispatchEvent(new Event('ready'));
-    }
-  } catch (e) { if (!me.signal.aborted) { if (playing) pause(); fail(e); } }
+
+/* The tape: one unbroken stretch of sound, so nothing gets cut off between sentences.
+   Speech arrives in pieces of a few sentences, is kept here, and is joined onto the tape shortly before it's needed. */
+const MP4 = 'audio/mp4; codecs="mp4a.40.2"';
+const Source = [window.ManagedMediaSource, window.MediaSource].find(S => S?.isTypeSupported(MP4));   // without it, pieces play one after another
+const READ = 300, READ_PAUSED = 90, JOIN = 60, KEEP = 60;   // seconds to read ahead, to read ahead while paused, to join ahead, to keep behind
+const nudge = () => dispatchEvent(new Event('nudge'));
+function stopTape() {
+  if (!tape) return;
+  tape.stop.abort(); if (tape.url) URL.revokeObjectURL(tape.url);
+  tape = null; nudge(); audio.removeAttribute('src'); audio.load();
 }
-async function speak() {
-  const me = ++turn, k = ch + '/' + s;
-  prefetch();
-  while (!ready.has(k)) {
-    status('Clearing its throat...');
-    await new Promise(r => addEventListener('ready', r, { once: true }));
-    if (me !== turn) return;
+function newTape(fails = 0) {
+  stopTape();
+  const t = tape = { bid: id, next: [ch, s], pieces: [], made: 0, stop: new AbortController(), dry: 3, dries: 0, last: 0, fails, sb: null };
+  if (Source) {
+    const ms = t.ms = new Source();
+    ms.addEventListener('sourceopen', () => {
+      if (t !== tape || t.sb) return;
+      t.sb = ms.addSourceBuffer(MP4); t.sb.addEventListener('updateend', () => join(t)); join(t);
+    });
+    audio.disableRemotePlayback = true;   // iPhones ask for this before they allow a tape
+    cue(t, ms);
   }
-  status(); audio.src = ready.get(k);
-  audio.defaultPlaybackRate = audio.playbackRate = +$('speed').value;
-  try { await audio.play(); } catch (e) { if (me === turn) { pause(); toast('Press Play to start.'); } }
+  read(t).catch(e => { if (t === tape) { if (playing) pause(); stopTape(); fail(e); } });
 }
+function cue(t, blob) {
+  if (t.url) URL.revokeObjectURL(t.url);
+  audio.src = t.url = URL.createObjectURL(blob); audio.defaultPlaybackRate = audio.playbackRate = +$('speed').value;
+}
+const ahead = t => t.made - (Source ? audio.currentTime : t.pieces.slice(0, t.at ?? 0).reduce((a, p) => a + p.seconds, 0) + audio.currentTime);
+async function read(t) {
+  while (t.next) {
+    while (ahead(t) > (playing ? READ * $('speed').value : READ_PAUSED)) { await new Promise(r => addEventListener('nudge', r, { once: true })); if (t !== tape) return; }
+    const p = { c: t.next[0], s: t.next[1], n: 1, marks: [0], sound: [], seconds: 0, done: false, start: null };
+    t.pieces.push(p); if (Source && t.pieces.length > 60) t.pieces.splice(0, t.pieces.findIndex(x => x.start === null || x.start > audio.currentTime - KEEP * 2));
+    try { await fetchPiece(t, p); t.fails = 0; }
+    catch (e) {
+      if (t !== tape) return;
+      if (e.final || ++t.fails > 4) throw e;
+      await new Promise(r => setTimeout(r, 1000 * 2 ** t.fails)); if (t !== tape) return;
+      if (p.start !== null) { const f = t.fails; newTape(f); if (playing) roll(); return; }   // part of it already played: start again from here
+      t.pieces.pop(); continue;
+    }
+    if (t !== tape) return;
+    t.made += p.seconds; t.next = after([p.c, p.s + p.n - 1]); join(t);
+  }
+}
+async function fetchPiece(t, p) {
+  let r;
+  try { r = await api(`/api/speech/${t.bid}/${p.c}/${p.s}?${how()}`, { signal: t.stop.signal }); }
+  catch (e) { e.final = !/reach/.test(e.message); throw e; }
+  const from = r.body.getReader(); let have = new Uint8Array(0);
+  while (!p.done) {
+    const { value, done } = await from.read();
+    if (done) throw new Error("Can't reach Llarrator. Is it still running?");
+    const all = new Uint8Array(have.length + value.length); all.set(have); all.set(value, have.length); have = all;
+    // Each frame is a letter, a length and the data
+    while (have.length >= 5) {
+      const size = new DataView(have.buffer, have.byteOffset).getUint32(1); if (have.length < 5 + size) break;
+      const data = have.slice(5, 5 + size);
+      if (have[0] === 97) p.sound.push(data); else Object.assign(p, JSON.parse(new TextDecoder().decode(data)));
+      have = have.subarray(5 + size);
+    }
+    join(t);
+  }
+}
+const edge = () => audio.buffered.length ? audio.buffered.end(audio.buffered.length - 1) : 0;
+const bytes = p => p.sound.reduce((a, x) => a + x.length, 0);
+function join(t) {
+  if (t !== tape) return;
+  if (!Source) return t.at === undefined && t.pieces[0]?.done ? splice(t, 0) : undefined;
+  const { ms, sb } = t, now = audio.currentTime;
+  if (!sb || sb.updating || ms.readyState === 'closed') return;
+  if (audio.buffered.length && now - audio.buffered.start(0) > KEEP * 2) return sb.remove(0, now - KEEP);
+  const p = t.pieces.find(p => p.sound.length || !p.done);
+  if (!p) { if (!t.next && ms.readyState === 'open') ms.endOfStream(); return; }
+  if (!p.sound.length || edge() - now > JOIN * Math.max(1, $('speed').value)) return;
+  // After running dry, wait for a few seconds of speech instead of stuttering along
+  if (t.dry && (t.next || !p.done) && t.pieces.reduce((a, x) => a + bytes(x), 0) < t.dry * 8000) return;
+  const parts = p.sound;
+  try {
+    if (p.start === null) { sb.timestampOffset = edge(); p.start = edge(); }
+    sb.appendBuffer(glue(parts)); p.sound = []; t.dry = 0;
+  } catch (e) {
+    if (e.name !== 'QuotaExceededError') throw e;
+    if (now > 10) sb.remove(0, now - 5);
+  }
+}
+function glue(parts) { const out = new Uint8Array(parts.reduce((a, x) => a + x.length, 0)); let i = 0; for (const x of parts) { out.set(x, i); i += x.length; } return out; }
+function splice(t, i) {
+  const p = t.pieces[i]; if (!p?.done) { t.at = undefined; t.pieces.splice(0, i); t.made = t.pieces.reduce((a, x) => a + x.seconds, 0); return; }
+  for (const x of t.pieces) x.start = null;
+  t.at = i; p.start = 0; t.last = 0; cue(t, new Blob(p.sound, { type: 'audio/mp4' })); if (playing) roll();
+}
+// Which sentence is at this moment, and which moment a sentence is at
+function whereIs(time) {
+  const p = tape.pieces.findLast(p => p.start !== null && p.start <= time + .01); if (!p) return null;
+  let i = 0; while (i + 1 < p.marks.length && p.start + p.marks[i + 1] <= time + .01) i++;
+  return { at: [p.c, p.s + i], start: p.start + p.marks[i] };
+}
+function whenIs(c, i) {
+  const p = tape?.pieces.find(p => p.start !== null && p.c === c && i >= p.s && i < p.s + p.marks.length); if (!p) return null;
+  const time = p.start + p.marks[i - p.s], b = audio.buffered;
+  for (let k = 0; k < b.length; k++) if (time >= b.start(k) - .05 && time < b.end(k) - .3) return Math.max(time, b.start(k));
+  return null;
+}
+async function roll() {
+  const me = ++turn;
+  if (audio.readyState < 3) status('Clearing its throat...');
+  try { await audio.play(); }
+  catch (e) { if (me === turn && playing && e.name !== 'AbortError') { pause(); toast('Press Play to start.'); } }
+}
+let heard = 0;
+const lap = () => { const x = heard; heard = 0; return { listened: Math.min(120, x) }; };
+audio.ontimeupdate = () => {
+  const t = tape; if (!t || !book) return;
+  const now = audio.currentTime, d = now - t.last; t.last = now;
+  if (playing && d > 0 && d < 3) heard += d / audio.playbackRate;
+  join(t); nudge();
+  const x = playing && whereIs(now); if (!x || (x.at[0] === ch && x.at[1] === s)) return;
+  const moved = x.at[0] !== ch; [ch, s] = x.at;
+  if (sleepAt === 'chapter' ? moved : sleepAt && Date.now() >= sleepAt) { pause(); audio.currentTime = t.last = x.start; sleepAt = 0; $('sleep').value = ''; toast('Good night. Your place is saved.'); }
+  moved ? draw() : mark(); save(lap());
+};
+audio.onwaiting = () => { if (tape && playing) { if (!tape.dry && tape.last) tape.dry = Math.min(30, 6 * 2 ** tape.dries++); status('Clearing its throat...'); join(tape); } };
+audio.onplaying = () => { if (book) status(); };
+// Phones may throw away sound they were given, or stop just short of the next stretch
+setInterval(() => {
+  const t = tape; if (!t?.sb || !playing || audio.paused || audio.readyState > 2) return;
+  const b = audio.buffered, now = audio.currentTime; join(t);
+  for (let k = 0; k < b.length; k++) {
+    if (now >= b.start(k) && now < b.end(k) - .3) return;
+    if (b.start(k) > now && b.start(k) - now < 1) { audio.currentTime = b.start(k) + .01; return; }
+  }
+  const p = t.pieces.findLast(p => p.start !== null);
+  if (p && now < p.start - 1) { newTape(); roll(); }
+}, 1000);
 function save(extra = {}) {
   post(`/api/books/${id}/progress`, { ch, s, voice, expression, speed: +$('speed').value, ...extra }).catch(() => toast("Couldn't save your place. Is Llarrator still running?", true));
 }
-function go(c, i, extra) {
-  const moved = c !== ch; audio.pause(); turn++; ch = c; s = i;
-  moved ? draw() : mark(); save(extra);
-  if (playing) speak(); else { audio.removeAttribute('src'); prefetch(); }
+function go(c, i) {
+  const moved = c !== ch, time = whenIs(c, i); ch = c; s = i;
+  moved ? draw() : mark(); save(lap());
+  if (time !== null) { audio.currentTime = tape.last = time; if (playing) roll(); return; }
+  newTape(); if (playing) roll();
 }
 function playButton() {
   $('play').replaceChildren(icon(playing ? 'pause' : 'play')); $('play').setAttribute('aria-label', playing ? 'Pause' : 'Play');
@@ -290,16 +401,15 @@ function play() {
   sample.pause(); playing = true; playButton();
   if (!after([ch, s]) && book.place.finished) { book.place.finished = false; return go(0, 0); }
   save();
-  if (audio.getAttribute('src') && !audio.ended) audio.play().catch(() => speak()); else speak();
+  if (!tape) newTape();
+  nudge(); roll();
 }
 function pause() { playing = false; turn++; audio.pause(); playButton(); if (book) status(); }
 const step = f => { const p = book && f([ch, s]); if (p) go(...p); };
 audio.onended = () => {
-  if (!playing) return;
-  const listened = audio.duration / audio.playbackRate, p = after([ch, s]);
-  if (!p) { pause(); audio.removeAttribute('src'); book.place.finished = true; save({ listened, done: true }); return toast('The end. Nicely done!'); }
-  if (sleepAt === 'chapter' ? p[0] !== ch : sleepAt && Date.now() >= sleepAt) { pause(); sleepAt = 0; $('sleep').value = ''; toast('Good night. Your place is saved.'); }
-  go(...p, { listened });
+  const t = tape; if (!playing || !t) return;
+  if (!Source && (t.next || t.at + 1 < t.pieces.length)) { splice(t, t.at + 1); if (t.at === undefined) status('Clearing its throat...'); return; }
+  pause(); stopTape(); book.place.finished = true; save({ ...lap(), done: true }); toast('The end. Nicely done!');
 };
 $('play').onclick = () => playing ? pause() : play();
 $('prev').onclick = () => step(before);
@@ -338,10 +448,10 @@ $('smaller').onclick = () => resize(-2); $('bigger').onclick = () => resize(2); 
 
 /* Voices */
 function showVoice() { $('voiceBtn').textContent = home.voices.find(v => v.id === voice)?.label || 'Voice'; }
-function changed() { showVoice(); drawVoices(); if (book) { clearReady(); go(ch, s); } }
+function changed() { showVoice(); drawVoices(); if (book) { stopTape(); go(ch, s); } }
 function drawVoices() {
   $('expr').replaceChildren(...['natural', 'lively', 'dramatic'].map(k => { const b = el('button', { textContent: k[0].toUpperCase() + k.slice(1), onclick: guard(async () => { expression = k; await post('/api/settings', { expression }); changed(); }) }); b.dataset.v = k; return b; }));
-  press($('expr'), expression);
+  press($('expr'), expression); $('exprNote').textContent = home.voices.find(v => v.id === voice)?.natural ? 'How much the voice rises and falls. This voice decides for itself.' : 'How much the voice rises and falls.';
   const fav = home.settings.favorites;
   const card = v => el('div', { class: 'voice' + (v.id === voice ? ' on' : '') },
     el('button', { class: 'icon-btn', 'aria-label': 'Preview ' + v.label, title: 'Preview', onclick: () => { pause(); toast(`${v.label} is warming up...`); sample.src = '/api/preview?' + how(v.id); sample.play().then(() => { $('toast').hidden = true; }).catch(e => { if (e.name !== 'AbortError') toast("Couldn't play that preview.", true); }); } }, icon('play')),

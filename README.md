@@ -23,15 +23,15 @@ A sibling of [Llibro](https://github.com/jbuxxy/llibro), [LlamaAmp](https://gith
 | Area | What's there |
 |---|---|
 | Books | EPUB (without DRM) and TXT. Twelve classics come with it: remove any you don't want and they stay gone |
-| Voices | 25 American and British voices, made on your own CPU with [Piper](https://github.com/OHF-Voice/piper1-gpl). Natural, lively or dramatic expression, and speeds from 0.75x to 2.5x |
-| Reading | Follows along sentence by sentence. Chapters, bookmarks, sleep timer, text size, pronunciation fixes |
+| Voices | 19 natural voices made with [Pocket TTS](https://github.com/kyutai-labs/pocket-tts) and 25 lighter ones made with [Piper](https://github.com/OHF-Voice/piper1-gpl), all on your own CPU. Speeds from 0.75x to 2.5x, and natural, lively or dramatic expression for the Piper voices |
+| Reading | One unbroken stream, prepared about 20 minutes ahead so a busy server doesn't interrupt. Follows along sentence by sentence. Chapters, bookmarks, sleep timer, text size, pronunciation fixes |
 | Covers | Books without a cover get one by themselves. Pick another from Apple Books, Open Library or Google Books |
 | People | Sign in with Plex, or scan a QR code. Everyone has their own place, bookmarks, stats and favorite voices |
 | Audiobooks | Saves a whole book as a chaptered `.m4b` |
 
 ## Quick start
 
-You need a Plex server for signing in, a 64-bit Intel or AMD computer, and about 2 GB of space.
+You need a Plex server for signing in, a 64-bit Intel or AMD computer with about 2 GB of free memory, and about 5 GB of space.
 
 ```yaml
 # docker-compose.yml
@@ -56,11 +56,12 @@ volumes:
 docker compose up -d
 ```
 
-Then open `PUBLIC_ORIGIN` and sign in with Plex. The voices (1.1 GB) download on the first start, and you can listen as soon as the first one is in.
+Then open `PUBLIC_ORIGIN` and sign in with Plex. The voices (1.4 GB) download on the first start, and you can listen as soon as the first one is in.
 
 - **Machine ID:** open `http://<plex>:32400/identity` and copy `machineIdentifier`. Only people with access to that server can sign in, and its owner manages the library.
 - **Address:** Llarrator answers only at `PUBLIC_ORIGIN` and `localhost`. On a home network without a domain, use something like `http://192.168.1.10:3007`.
 - **HTTPS:** put it behind a reverse proxy when it can be reached from the internet.
+- **Speed:** the natural voices need roughly one free CPU core to keep up at 1x. If playback pauses to catch up, use a Piper voice, or give the container more priority with `cpu_shares: 2048`.
 - **Data:** `/data` holds the books, accounts, exports and voices. Back it up. With a folder instead of a volume, make it writable for user 1000.
 
 `:latest` follows `main`. Once there is a release, `:stable` is the newest one.
@@ -75,6 +76,7 @@ Then open `PUBLIC_ORIGIN` and sign in with Plex. The voices (1.1 GB) download on
 | `ONLINE_COVERS` | `0` turns off looking for covers online |
 | `GOOGLE_BOOKS_KEY` | Optional. Adds Google Books to the cover search, which needs a free [API key](https://developers.google.com/books/docs/v1/using#APIKey) |
 | `STARTER_BOOKS` | `0` starts with an empty library |
+| `SPEECH_CACHE_MB` | How much recent speech to keep, so going back is instant (default `1000`, about 35 hours) |
 | `PORT`, `TZ` | Listen port (default `3007`), and the time zone for listening stats |
 
 ## Privacy
@@ -83,7 +85,7 @@ Your books and what you listen to stay on your server. It contacts plex.tv to si
 
 ## Develop
 
-Needs Python 3.12, plus ffmpeg for exports.
+Needs Python 3.12 and ffmpeg.
 
 ```sh
 ./run.sh                                          # sets itself up, then opens http://localhost:8765
@@ -94,6 +96,6 @@ Needs Python 3.12, plus ffmpeg for exports.
 
 ## License
 
-MIT for this project's own code. It uses Piper and Praat (through Parselmouth), which are GPL-3.0, so the Docker image as a whole falls under the GPL. Each voice has its own terms, listed with the [Piper voices](https://huggingface.co/rhasspy/piper-voices). The starter books and their covers are in the public domain in the United States; the texts came from Project Gutenberg volunteers. Fonts are under the SIL Open Font License.
+MIT for this project's own code. It uses Piper and Praat (through Parselmouth), which are GPL-3.0, so the Docker image as a whole falls under the GPL. Each Piper voice has its own terms, listed with the [Piper voices](https://huggingface.co/rhasspy/piper-voices). Pocket TTS is by Kyutai: MIT code, and a model under CC BY 4.0. Its [voices](https://huggingface.co/kyutai/tts-voices) come from the VCTK corpus and Alba MacKenna (CC BY 4.0), and from Kyutai's voice donations and LibriVox readers (CC0). Its two non-commercial voices are left out. The starter books and their covers are in the public domain in the United States; the texts came from Project Gutenberg volunteers. Fonts are under the SIL Open Font License.
 
 Llarrator is not affiliated with Plex, Apple, Google or Open Library.
