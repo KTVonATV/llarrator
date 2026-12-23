@@ -43,14 +43,19 @@
 </svg>
 
 <div id="login" hidden><div class="gate">
-  <img src="icon-192.png" alt="" width="112" height="112">
-  <h1 class="brand"><span aria-label="Llarrator"><span>LL</span>ARRATOR</span></h1>
-  <p class="dim">Your books, read out loud. Sign in with a Plex account that has access to this server.</p>
-  <a class="btn btn-primary" id="plexLink" target="_blank" rel="noopener">Sign In with Plex</a>
-  <div class="or"><span>Or Scan with Your Phone</span></div>
-  <div class="qr"><img id="qr" alt="QR code that opens Plex sign-in on your phone"></div>
-  <p class="small dim" id="loginMsg" role="status"></p>
-  <button class="btn" id="again" hidden>Try Again</button>
+  <div>
+    <img src="icon-192.png" alt="" width="112" height="112">
+    <h1 class="brand"><span aria-label="Llarrator"><span>LL</span>ARRATOR</span></h1>
+    <p class="dim">Your books, read out loud. Sign in with a Plex account that has access to this server.</p>
+    <a class="btn btn-primary" id="plexLink" target="_blank" rel="noopener">Sign In with Plex</a>
+    <button class="btn" id="again" hidden>Try Again</button>
+    <p class="small dim" id="loginMsg" role="status"></p>
+  </div>
+  <div class="or"><span>Or</span></div>
+  <div>
+    <h2>Scan with Your Phone</h2>
+    <div class="qr"><img id="qr" alt="QR code that opens Plex sign-in on your phone"></div>
+  </div>
 </div></div>
 
 <nav id="side" aria-label="Main">
@@ -61,7 +66,6 @@
   <div class="end">
     <div class="who"><span class="face" id="face" aria-hidden="true"></span><span class="by" id="myName"></span><button class="btn btn-text small" id="out">Sign Out</button></div>
     <button class="nav" data-theme-toggle><svg class="i"><use href="#i-theme"/></svg><span></span></button>
-    <a class="btn btn-text small" href="/style-guide">Style Guide</a>
   </div>
 </nav>
 
