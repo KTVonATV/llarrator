@@ -55,11 +55,12 @@ async function signIn() {
   $('side').hidden = $('main').hidden = true; $('login').hidden = false; offer();
 }
 async function offer() {
-  const me = ++gate; $('again').hidden = true; $('qr').hidden = true; $('plexLink').removeAttribute('href'); $('loginMsg').textContent = 'Getting a code from Plex...';
-  const stop = text => { if (me === gate) { $('loginMsg').textContent = text; $('again').hidden = false; $('qr').hidden = true; $('plexLink').removeAttribute('href'); } };
+  const me = ++gate; $('again').hidden = true; $('qr').hidden = $('link').hidden = true; $('plexLink').removeAttribute('href'); $('loginMsg').textContent = 'Getting a code from Plex...';
+  const stop = text => { if (me === gate) { $('loginMsg').textContent = text; $('again').hidden = false; $('qr').hidden = $('link').hidden = true; $('plexLink').removeAttribute('href'); } };
   try {
     const x = await (await post('/api/auth/start', {})).json(); if (me !== gate) return;
     $('plexLink').href = x.url; $('qr').src = '/api/auth/qr?' + Date.now(); $('qr').hidden = false;
+    $('code').replaceChildren(...x.code.split('').map(c => el('span', { textContent: c }))); $('link').hidden = !x.code;
     $('loginMsg').textContent = 'Waiting for you to approve it in Plex. This screen signs in by itself.';
     const until = Date.now() + x.expires * 1000;
     while (me === gate) {
@@ -450,8 +451,8 @@ $('smaller').onclick = () => resize(-2); $('bigger').onclick = () => resize(2); 
 function showVoice() { $('voiceBtn').textContent = home.voices.find(v => v.id === voice)?.label || 'Voice'; }
 function changed() { showVoice(); drawVoices(); if (book) { stopTape(); go(ch, s); } }
 function drawVoices() {
-  $('expr').replaceChildren(...['natural', 'lively', 'dramatic'].map(k => { const b = el('button', { textContent: k[0].toUpperCase() + k.slice(1), onclick: guard(async () => { expression = k; await post('/api/settings', { expression }); changed(); }) }); b.dataset.v = k; return b; }));
-  press($('expr'), expression);
+  const expr = el('div', { class: 'seg', role: 'group', 'aria-label': 'Expression' }, ...['natural', 'lively', 'dramatic'].map(k => { const b = el('button', { textContent: k[0].toUpperCase() + k.slice(1), onclick: guard(async () => { expression = k; await post('/api/settings', { expression }); changed(); }) }); b.dataset.v = k; return b; }));
+  press(expr, expression);
   const fav = home.settings.favorites;
   const card = v => el('div', { class: 'voice' + (v.id === voice ? ' on' : '') },
     el('button', { class: 'icon-btn', 'aria-label': 'Preview ' + v.label, title: 'Preview', onclick: () => { pause(); toast(`${v.label} is warming up...`); sample.src = '/api/preview?' + how(v.id); sample.play().then(() => { $('toast').hidden = true; }).catch(e => { if (e.name !== 'AbortError') toast("Couldn't play that preview.", true); }); } }, icon('play')),
@@ -459,7 +460,9 @@ function drawVoices() {
     el('button', { class: 'icon-btn', 'aria-label': 'Favorite ' + v.label, 'aria-pressed': fav.includes(v.id), onclick: guard(async () => { home.settings.favorites = fav.includes(v.id) ? fav.filter(x => x !== v.id) : [...fav, v.id]; await post('/api/settings', { favorites: home.settings.favorites }); drawVoices(); }) }, icon('star')));
   const about = { 'Pocket TTS': 'The most natural voices, made by Kyutai.', Piper: 'Lighter voices from the Open Home Foundation. Quicker to start when the server is busy.' };
   const groups = [['Favorites', home.voices.filter(v => fav.includes(v.id))], ...[...new Set(home.voices.map(v => v.group))].map(g => [g, home.voices.filter(v => v.group === g)])];
-  $('voiceList').replaceChildren(...groups.filter(g => g[1].length).map(([g, vs]) => el('section', {}, el('h2', { textContent: g }), about[g] ? el('p', { class: 'dim small about', textContent: about[g] }) : '', el('div', { class: 'voices' }, ...vs.map(card)))));
+  // Only Piper takes direction, so the choice sits with its voices.
+  const extra = { Piper: el('div', { class: 'expr' }, el('div', {}, el('b', { textContent: 'Expression' }), el('p', { class: 'dim small', textContent: 'How much these voices rise and fall.' })), expr) };
+  $('voiceList').replaceChildren(...groups.filter(g => g[1].length).map(([g, vs]) => el('section', {}, el('h2', { textContent: g }), about[g] ? el('p', { class: 'dim small about', textContent: about[g] }) : '', extra[g] || '', el('div', { class: 'voices' }, ...vs.map(card)))));
 }
 
 /* Keys and media buttons */

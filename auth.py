@@ -67,11 +67,15 @@ class Auth:
             if len(self.pending) >= 500 or sum(p["who"] == visitor for p in self.pending.values()) >= 12:
                 raise AuthError("Too many sign-ins are in progress. Try again in a few minutes.")
         pin = self.plex("/api/v2/pins?strong=true", method="POST")
+        try:  # a second, 4-character code to type at plex.tv/link; the QR code works without it
+            short = self.plex("/api/v2/pins", method="POST")
+        except AuthError:
+            short = {}
         url = "https://app.plex.tv/auth#?" + urlencode({"clientID": self.data["client"], "code": pin["code"], "context[device][product]": "Llarrator"})
         key, life = secrets.token_urlsafe(32), min(900, int(pin.get("expiresIn") or 900))
         with self.lock:
-            self.pending[key] = {"pin": int(pin["id"]), "url": url, "until": now + life, "who": visitor}
-        return key, {"url": url, "expires": life}
+            self.pending[key] = {"pins": [int(p["id"]) for p in (pin, short) if p], "url": url, "until": now + life, "who": visitor}
+        return key, {"url": url, "code": short.get("code", ""), "expires": life}
 
     def qr(self, key):
         p = self.pending[key]
@@ -84,8 +88,15 @@ class Auth:
         p = self.pending.get(key)
         if not p or p["until"] < time.time():
             raise AuthError("That sign-in expired.")
-        token = self.plex(f"/api/v2/pins/{p['pin']}").get("authToken")
+        token, failed = None, []
+        for pin in p["pins"]:  # one that ran out doesn't spoil the other
+            try:
+                token = token or self.plex(f"/api/v2/pins/{pin}").get("authToken")
+            except AuthError as e:
+                failed.append(e)
         if not token:
+            if len(failed) == len(p["pins"]):
+                raise failed[0]
             return None
         with self.lock:
             if self.pending.pop(key, None) is None:  # already used

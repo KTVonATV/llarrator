@@ -14,11 +14,13 @@ class Plex(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 
     def do_POST(self):
-        self.answer({"id": 7, "code": "abcdefghijklmnopqrstuvwxy", "expiresIn": 900})
+        self.answer({"id": 7, "code": "abcdefghijklmnopqrstuvwxy", "expiresIn": 900} if "strong=true" in self.path else {"id": 8, "code": "WXYZ", "expiresIn": 900})
 
     def do_GET(self):
         t = self.headers.get("X-Plex-Token")
         if "/pins/" in self.path:
+            if WHO.get("typed") and self.path.endswith("/7"):  # signed in with the short code; the long one is gone
+                return self.send_error(404)
             return self.answer({"authToken": WHO["now"] or None})
         if self.path.endswith("/user"):
             return self.answer({"id": PEOPLE[t][0], "username": PEOPLE[t][1]})

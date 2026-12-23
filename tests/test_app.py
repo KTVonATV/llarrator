@@ -43,6 +43,10 @@ st, d, owner, pin, raw = sign_in("owner")
 ok("owner gets in, cookie is protected", d == {"done": True} and "HttpOnly" in raw[0] and "SameSite=Lax" in raw[0])
 ok("a code works only once", call("POST", "/api/auth/check", {}, pin)[0] == 400)
 _, _, friend, _, _ = sign_in("friend")
+fake.WHO.update(now="friend", typed=True)
+_, d, c = call("POST", "/api/auth/start", {})
+ok("the 4-character code signs in too", d["code"] == "WXYZ" and call("POST", "/api/auth/check", {}, c[0].split(";")[0])[1] == {"done": True})
+fake.WHO["typed"] = False
 h = call("GET", "/api/home", cookie=owner)[1]
 B = "/api/books/" + fake.ALICE
 alice = lambda home: next(b for b in home["books"] if b["id"] == fake.ALICE)
