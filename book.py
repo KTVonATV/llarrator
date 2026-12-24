@@ -1,5 +1,5 @@
-"""Turn an EPUB or TXT file into chapters of sentences."""
-import io, posixpath, re, zipfile
+"""Turn an EPUB, TXT or PDF file into chapters of sentences."""
+import io, posixpath, re, subprocess, tempfile, zipfile
 import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 from urllib.parse import unquote
@@ -220,6 +220,17 @@ def parse_epub(data):
     return finish(title, author, chapters)
 
 
+def gutenberg_body(text):
+    """Keep the story, not the Project Gutenberg header and licence."""
+    start = re.search(r"\*\*\*\s*START OF (?:THIS|THE) PROJECT GUTENBERG EBOOK.*?\*\*\*", text, re.I | re.S)
+    end = re.search(r"\*\*\*\s*END OF (?:THIS|THE) PROJECT GUTENBERG EBOOK.*?\*\*\*", text, re.I | re.S)
+    if start:
+        text = text[start.end():]
+    if end:
+        text = text[:end.start()]
+    return text
+
+
 def parse_txt(data):
     for enc in ("utf-8-sig", "cp1252", "latin-1"):
         try:
@@ -227,6 +238,7 @@ def parse_txt(data):
             break
         except UnicodeDecodeError:
             pass
+    text = gutenberg_body(text)
     paras = [" ".join(p.split()) for p in re.split(r"\n\s*\n", text.replace("\r\n", "\n")) if re.search(r"\w", p)]
     chapters, cur, title = [], [], "Opening"
     for p in paras:
@@ -238,14 +250,30 @@ def parse_txt(data):
     return finish("", "", chapters)
 
 
+def parse_pdf(data):
+    """Read a PDF that already has text. Scanned pages without a text layer are refused."""
+    with tempfile.NamedTemporaryFile(suffix=".pdf") as f:
+        f.write(data)
+        f.flush()
+        try:
+            text = subprocess.check_output(["pdftotext", "-enc", "UTF-8", "-nopgbrk", f.name, "-"], stderr=subprocess.DEVNULL, timeout=120)
+        except FileNotFoundError:
+            raise BookError("This server can't read PDF files yet.")
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            raise BookError("That PDF could not be read.")
+    return parse_txt(text)
+
+
 def parse(name, data):
     ext = name.lower().rsplit(".", 1)[-1]
     if ext == "epub":
         b = parse_epub(data)
     elif ext == "txt":
         b = parse_txt(data)
+    elif ext == "pdf":
+        b = parse_pdf(data)
     else:
-        raise BookError("Please choose an EPUB or TXT file.")
+        raise BookError("Please choose an EPUB, TXT or PDF file.")
     b["title"] = b["title"] or name.rsplit(".", 1)[0]
     return b
 

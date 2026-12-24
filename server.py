@@ -26,6 +26,9 @@ HERE = Path(__file__).parent
 DATA = Path(os.environ.get("LLARRATOR_DATA", HERE / "library"))
 DATA.mkdir(parents=True, exist_ok=True)
 EXPORTS = Path(os.environ.get("LLARRATOR_EXPORTS", HERE / "exports"))
+LIBRARY = Path(os.environ["LLARRATOR_LIBRARY"]) if os.environ.get("LLARRATOR_LIBRARY") else None
+LIBRARY_EVERY = int(os.environ.get("LIBRARY_SCAN_SECONDS", 60))
+READABLE = {".epub": 0, ".txt": 1, ".pdf": 2}
 STARTER = HERE / "starter"
 WEB = HERE / "web"
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".png": "image/png",
@@ -392,12 +395,15 @@ class Library:
     def save(self):
         write_json(self.file, self.index)
 
-    def add(self, name, data):
+    def add(self, name, data, source=None):
         bid = hashlib.sha256(data).hexdigest()[:16]
         with self.lock:
             new, art = bid not in self.index, DATA / f"{bid}.jpg"
             if new:
-                self.shelve(bid, parse(name, data))
+                self.shelve(bid, parse(name, data), source)
+            elif source and not self.index[bid].get("source"):
+                self.index[bid]["source"] = source
+                self.save()
             if not art.exists():
                 if jpg := cover(data):
                     art.write_bytes(jpg)
@@ -405,10 +411,12 @@ class Library:
                     threading.Thread(target=self.find_cover, args=(bid,), daemon=True).start()
             return {"id": bid, "new": new, "title": self.index[bid]["title"]}
 
-    def shelve(self, bid, b):
+    def shelve(self, bid, b, source=None):
         write_json(DATA / f"{bid}.json", b)
         self.index[bid] = {"title": b["title"], "author": b["author"], "counts": [len(c["sents"]) for c in b["chapters"]],
                            "chars": self.sizes(b), "added": time.time(), "fixes": {}}
+        if source:
+            self.index[bid]["source"] = source
         self.save()
 
     def stock(self):
@@ -485,13 +493,75 @@ class Library:
                 m["fixes"] = {str(k).strip()[:80]: str(v).strip()[:120] for k, v in list(d["fixes"].items())[:300] if str(k).strip() and str(v).strip()}
             self.save()
 
-    def remove(self, bid):
+    def remove(self, bid, skip=True):
         with self.lock:
+            source = self.index[bid].get("source")
             del self.index[bid]
             self.books.pop(bid, None)
             self.save()
             for ext in ("json", "jpg", "first.jpg"):
                 (DATA / f"{bid}.{ext}").unlink(missing_ok=True)
+            if skip and source:  # a scanned book stays gone until that file leaves the folder
+                skipped = read_json(DATA / "skipped.json", [])
+                if source not in skipped:
+                    skipped.append(source)
+                    write_json(DATA / "skipped.json", skipped)
+
+    def scan(self, root=None):
+        """Bring in one book from each folder of LLARRATOR_LIBRARY. EPUB first, then TXT, then PDF."""
+        root = Path(root) if root else LIBRARY
+        if not root or not root.is_dir():
+            return 0
+        skipped = set(read_json(DATA / "skipped.json", []))
+        seen, added = set(), 0
+        for folder, _, names in os.walk(root):
+            pick = self.pick(Path(folder), names)
+            if not pick:
+                continue
+            rel = pick.relative_to(root).as_posix()
+            seen.add(rel)
+            if rel in skipped:
+                continue
+            try:
+                data = pick.read_bytes()
+                if len(data) > MAX_UPLOAD:
+                    raise BookError("That file is too large.")
+                bid = hashlib.sha256(data).hexdigest()[:16]
+                with self.lock:
+                    stale = [i for i, m in self.index.items() if m.get("source") == rel and i != bid]
+                for i in stale:
+                    self.remove(i, skip=False)
+                if self.add(pick.name, data, rel)["new"]:
+                    added += 1
+            except Exception as e:
+                print("library skip:", rel, e, file=sys.stderr, flush=True)
+        with self.lock:
+            gone = [bid for bid, m in self.index.items() if m.get("source") and m["source"] not in seen]
+        for bid in gone:
+            self.remove(bid, skip=False)
+        skipped = [p for p in read_json(DATA / "skipped.json", []) if p in seen]
+        write_json(DATA / "skipped.json", skipped)
+        if added:
+            print(f"Library: added {added} book{'s' if added != 1 else ''} from {root}", flush=True)
+        return added
+
+    @staticmethod
+    def pick(folder, names):
+        found = []
+        for name in names:
+            path = folder / name
+            ext = path.suffix.lower()
+            if ext in READABLE and path.is_file():
+                found.append((READABLE[ext], -path.stat().st_size, name.lower(), path))
+        return min(found)[-1] if found else None
+
+    def watch(self):
+        while True:
+            try:
+                self.scan()
+            except Exception as e:
+                print("library scan failed:", repr(e), file=sys.stderr, flush=True)
+            time.sleep(LIBRARY_EVERY)
 
 
 class User:
@@ -920,6 +990,8 @@ if __name__ == "__main__":
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     if os.environ.get("STARTER_BOOKS", "1") != "0":
         threading.Thread(target=library.stock, daemon=True).start()
+    if LIBRARY:
+        threading.Thread(target=library.watch, daemon=True).start()
     threading.Thread(target=voices.fill, args=([v[0] for v in VOICES.values()],), daemon=True).start()
     for f in SPEECH.glob("*.tmp"):  # left behind if the power went out
         f.unlink()

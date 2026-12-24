@@ -1,5 +1,5 @@
 """Run: .venv/bin/python -W ignore tests/test_app.py"""
-import os, json, sys, threading, urllib.request as U, urllib.error, shutil
+import os, json, sys, threading, urllib.request as U, urllib.error, shutil, tempfile, zipfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 import fake
@@ -185,6 +185,47 @@ for m, p, b in (("POST", "/api/auth/check", "{}"), ("POST", B + "/export", "{}")
     c.request(m, p, b, {"X-Reader": "1", "Cookie": friend}); c.getresponse().read()
     c.request("GET", "/api/home", headers={"Cookie": friend}); r = c.getresponse(); r.read(); good &= r.status == 200
 ok("requests on one connection don't mix", good)
+# A folder of books: one file per folder, EPUB before TXT before PDF
+lib = Path(tempfile.mkdtemp(prefix="llarrator-lib-"))
+tale_dir = lib / "Author" / "The Llama Tale"
+tale_dir.mkdir(parents=True)
+(tale_dir / "notes.txt").write_text("Chapter 1\n\nA short note that should lose to the longer book.\n")
+(tale_dir / "The Llama Tale.txt").write_text("Chapter 1\n\nOnce there was a library llama named Pico. He read every book on the shelf, even the short notes.\n\nChapter 2\n\nPico finished the last page and went to sleep.\n")
+pdf_bytes = b"""%PDF-1.1
+1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj
+3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 300 144] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj
+4 0 obj << /Length 68 >> stream
+BT /F1 12 Tf 20 100 Td (Chapter 1 The scanned llama reads.) Tj ET
+endstream endobj
+5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj
+trailer << /Root 1 0 R >>
+%%EOF
+"""
+(lib / "Author" / "Scan").mkdir()
+(lib / "Author" / "Scan" / "Scan.pdf").write_bytes(pdf_bytes)
+epub_dir = lib / "Author" / "Epub Book"
+epub_dir.mkdir()
+with zipfile.ZipFile(epub_dir / "Epub Book.epub", "w") as z:
+    z.writestr("mimetype", "application/epub+zip")
+    z.writestr("META-INF/container.xml", """<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>""")
+    z.writestr("content.opf", """<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="2.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Epub Book</dc:title><dc:creator>A. Writer</dc:creator></metadata><manifest><item id="c" href="c.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c"/></spine></package>""")
+    z.writestr("c.xhtml", "<html><body><h1>Chapter 1</h1><p>The epub llama speaks.</p></body></html>")
+(epub_dir / "Epub Book.pdf").write_bytes(pdf_bytes)
+starters = {i for i, m in S.library.index.items() if not m.get("source")}
+S.library.scan(lib)
+sources = {m.get("source"): m["title"] for m in S.library.index.values() if m.get("source")}
+ok("a library folder adds one book per folder", sources.get("Author/The Llama Tale/The Llama Tale.txt") == "The Llama Tale" and "Author/The Llama Tale/notes.txt" not in sources)
+ok("EPUB is preferred over PDF in the same folder", sources.get("Author/Epub Book/Epub Book.epub") == "Epub Book" and "Author/Epub Book/Epub Book.pdf" not in sources)
+ok("a PDF-only folder is imported", sources.get("Author/Scan/Scan.pdf") == "Scan")
+gone = next(i for i, m in S.library.index.items() if m.get("source") == "Author/The Llama Tale/The Llama Tale.txt")
+S.library.remove(gone); S.library.scan(lib)
+ok("a removed library book stays removed", gone not in S.library.index)
+(tale_dir / "The Llama Tale.txt").unlink(); (tale_dir / "notes.txt").unlink(); S.library.scan(lib)
+ok("a book whose file left the folder leaves the shelf", not any((m.get("source") or "").startswith("Author/The Llama Tale/") for m in S.library.index.values()))
+ok("starter books stay after a library scan", starters <= set(S.library.index))
+shutil.rmtree(lib)
+
 call("POST", "/api/auth/out", {}, friend)
 ok("signing out ends the session", call("GET", "/api/home", cookie=friend)[0] == 401)
 for s in fake.S.auth.data["sessions"].values(): s["until"] = 0

@@ -22,7 +22,7 @@ A sibling of [Llibro](https://github.com/jbuxxy/llibro), [LlamaAmp](https://gith
 
 | Area | What's there |
 |---|---|
-| Books | EPUB (without DRM) and TXT. Twelve classics come with it: remove any you don't want and they stay gone |
+| Books | EPUB (without DRM), TXT and PDF. A folder of books can be watched, and twelve classics come with it: remove any you don't want and they stay gone |
 | Voices | 19 natural voices made with [Pocket TTS](https://github.com/kyutai-labs/pocket-tts) and 6 lighter ones made with [Piper](https://github.com/OHF-Voice/piper1-gpl), all on your own CPU. Speeds from 0.75x to 2.5x, and natural, lively or dramatic expression for the Piper voices |
 | Reading | One unbroken stream, prepared about 20 minutes ahead so a busy server doesn't interrupt. Follows along sentence by sentence. Chapters, bookmarks, sleep timer, text size, pronunciation fixes |
 | Covers | Books without a cover get one by themselves. Pick another from Apple Books, Open Library or Google Books |
@@ -62,7 +62,7 @@ Then open `PUBLIC_ORIGIN` and sign in with Plex. The voices (0.7 GB) download on
 - **Address:** Llarrator answers only at `PUBLIC_ORIGIN` and `localhost`. On a home network without a domain, use something like `http://192.168.1.10:3007`.
 - **HTTPS:** put it behind a reverse proxy when it can be reached from the internet.
 - **Speed:** the natural voices need roughly one free CPU core to keep up at 1x. If playback pauses to catch up, use a Piper voice, or give the container more priority with `cpu_shares: 2048`.
-- **Data:** `/data` holds the books, accounts, exports and voices. Back it up. With a folder instead of a volume, make it writable for user 1000.
+- **Data:** `/data` holds the books, accounts, exports and voices. Back it up. With a folder instead of a volume, make it writable for user 1000. `LLARRATOR_LIBRARY` is read for EPUB, TXT and PDF files and is never written to.
 
 `:latest` follows `main`. Once there is a release, `:stable` is the newest one.
 
@@ -76,6 +76,7 @@ Then open `PUBLIC_ORIGIN` and sign in with Plex. The voices (0.7 GB) download on
 | `ONLINE_COVERS` | `0` turns off looking for covers online |
 | `GOOGLE_BOOKS_KEY` | Optional. Adds Google Books to the cover search, which needs a free [API key](https://developers.google.com/books/docs/v1/using#APIKey) |
 | `STARTER_BOOKS` | `0` starts with an empty library |
+| `LLARRATOR_LIBRARY` | Folder of EPUB, TXT and PDF files to keep on the shelf. One book is taken from each folder: EPUB first, then TXT, then PDF |
 | `SPEECH_CACHE_MB` | How much recent speech to keep, so going back is instant (default `1000`, about 35 hours) |
 | `PORT`, `TZ` | Listen port (default `3007`), and the time zone for listening stats |
 

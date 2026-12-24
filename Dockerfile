@@ -3,7 +3,7 @@ ARG VERSION=dev
 LABEL org.opencontainers.image.title="llarrator" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.description="Llarrator: reads your ebooks out loud"
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg poppler-utils && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
