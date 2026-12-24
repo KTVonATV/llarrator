@@ -166,6 +166,10 @@ section > h2 { margin-bottom: 12px; }
 #player .mid, #player .right { display: flex; align-items: center; gap: 6px; }
 #player .right { justify-content: end; }
 #play { width: 48px; height: 48px; }
+.skip .i { width: 28px; height: 28px; stroke-width: 1.7; }
+symbol text { font: 700 7.5px var(--mono); text-anchor: middle; fill: currentColor; stroke: none; }
+#left { white-space: nowrap; }
+.moves { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .moves .btn { padding: 0 6px; }
 .mini { min-height: 36px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--border-subtle); background: var(--bg-elevated); font-size: 13px; font-weight: 600; max-width: 130px; }
 
 /* Dialogs */
@@ -190,6 +194,8 @@ dialog hr { border: 0; border-top: 1px solid var(--border-subtle); width: 100%; 
 #toast.bad { border-color: var(--status-error); }
 #dropzone { position: fixed; inset: 12px; z-index: 20; display: grid; place-items: center; border: 2px dashed var(--accent-primary); border-radius: 16px; background: color-mix(in srgb, var(--bg-canvas) 90%, transparent); font: 400 32px var(--display); letter-spacing: .05em; pointer-events: none; }
 
+@media (min-width: 1181px) { #more { display: none; } }
+@media (max-width: 1180px) { #player .wide { display: none; } }
 @media (max-width: 1000px) { #sleepWrap, #speed { max-width: 96px; } #player { grid-template-columns: minmax(0, 1fr) auto auto; } }
 @media (max-width: 760px) {
   :root { --nav: 58px; --player: 64px; }

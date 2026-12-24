@@ -59,6 +59,19 @@ call("POST", B + "/progress", place, friend); call("POST", B + "/edit", {"bookma
 p = call("GET", B, cookie=friend)[1]["place"]; q = call("GET", B, cookie=owner)[1]["place"]; f = call("GET", "/api/home", cookie=friend)[1]; h = call("GET", "/api/home", cookie=owner)[1]
 ok("friend's place, bookmarks, stats and favorites save", p["ch"] == 5 and p["bookmarks"] == [[5, 2]] and f["settings"]["favorites"] == ["cori"] and f["stats"]["week"][-1]["seconds"] == 30)
 ok("owner's are not affected", q == mine and h["settings"]["favorites"] == [] and h["stats"]["week"][-1]["seconds"] == 0)
+def at(ch, s, device, rev, who=None, **more): return call("POST", B + "/progress", {**place, "ch": ch, "s": s, "listened": 0, "device": device, "rev": rev, **more}, who or friend)[1]
+stay = lambda: (lambda p: (p["ch"], p["s"], p["rev"]))(call("GET", B, cookie=friend)[1]["place"])
+seen = p["rev"]; a1 = at(5, 3, "desk", seen); a2 = at(5, 4, "desk", seen)
+ok("one device keeps saving, even before it hears back", a1 == {"rev": seen + 1, "other": None} and a2 == {"rev": seen + 2, "other": None})
+b1 = at(7, 1, "phone", a2["rev"]); peek = lambda device, rev: call("GET", f"{B}/place?device={device}&rev={rev}", cookie=friend)[1]["other"]
+ok("a device that is up to date can carry on", b1 == {"rev": seen + 3, "other": None} and peek("phone", 0) is None and peek("desk", b1["rev"]) is None)
+stale = at(5, 5, "desk", a2["rev"], listened=30); o = stale["other"]
+ok("an old page can't overwrite a newer place, and hears where it is", stay() == (7, 1, seen + 3) and (o["ch"], o["s"], o["rev"], o["finished"]) == (7, 1, seen + 3, False) and o["idle"] < 60 and peek("desk", a2["rev"])["ch"] == 7)
+ok("time listened on an old page still counts", call("GET", "/api/home", cookie=friend)[1]["stats"]["week"][-1]["seconds"] == 60)
+ok("staying here takes over, and the other device is told", at(5, 5, "desk", o["rev"])["other"] is None and at(7, 2, "phone", b1["rev"])["other"]["ch"] == 5 and stay()[:2] == (5, 5))
+call("POST", B + "/edit", {"restart": True}, friend)
+ok("starting over isn't undone by an old page", at(5, 6, "desk", seen + 4)["other"]["ch"] == 0 and stay()[:2] == (0, 0))
+ok("other people's places don't count", at(3, 0, "tv", mine["rev"], owner)["other"] is None and stay()[:2] == (0, 0))
 ok("friend can't edit, export, cancel or remove", [call("POST", B + "/details", {"title": "x"}, friend)[0], call("POST", B + "/export", {}, friend)[0], call("DELETE", "/api/export", cookie=friend)[0], call("DELETE", B, cookie=friend)[0]] == [403] * 4)
 ok("owner can edit", call("POST", B + "/details", {"title": "Alice", "fixes": {"Alice": "Al-iss"}}, owner)[0] == 200 and call("GET", B, cookie=friend)[1]["title"] == "Alice")
 ok("other sites can't post", call("POST", "/api/settings", {}, owner, {"X-Reader": ""})[0] == 403 and call("GET", "/api/home", cookie=owner, head={"Host": "evil.example"})[0] == 403)

@@ -526,28 +526,45 @@ class User:
             library.save()
 
     def place(self, bid):
-        p = {"ch": 0, "s": 0, "played": 0, "finished": False, "bookmarks": [], **{k: self.data["settings"][k] for k in ("voice", "expression", "speed")}, **self.data["books"].get(bid, {})}
+        p = {"ch": 0, "s": 0, "rev": 0, "by": "", "played": 0, "finished": False, "bookmarks": [], **{k: self.data["settings"][k] for k in ("voice", "expression", "speed")}, **self.data["books"].get(bid, {})}
         if p["voice"] not in VOICES:
             p["voice"] = DEFAULT_VOICE
         return p
 
+    def elsewhere(self, bid, d):
+        """The place another device saved since this one last looked, or None. A page that doesn't say what it saw is trusted."""
+        p = self.place(bid)
+        if "rev" not in d or int(d["rev"]) == p["rev"] or str(d.get("device", ""))[:32] == p["by"]:
+            return None
+        return {**{k: p[k] for k in ("ch", "s", "rev", "finished")}, "idle": self.idle(p)}
+
+    @staticmethod
+    def idle(p):
+        """Seconds since this book was last listened to."""
+        return max(0, round(time.time() - p["played"])) if p["played"] else 0
+
     def progress(self, bid, d):
+        """Save a place, unless another device has a newer one: then that comes back and nothing is overwritten."""
         with self.lock:
             m, p = library.index[bid], self.place(bid)
             ch, s, speed = int(d["ch"]), int(d["s"]), float(d["speed"])
             if not (0 <= ch < len(m["counts"]) and 0 <= s < m["counts"][ch] and d["voice"] in VOICES and d["expression"] in EXPRESSION and 0.5 <= speed <= 3):
                 raise ValueError("bad progress")
-            p.update(ch=ch, s=s, voice=d["voice"], expression=d["expression"], speed=speed, played=time.time())
-            if d.get("done"):
-                p["finished"] = True
-            elif ch == s == 0:
-                p["finished"] = False
-            self.data["books"][bid] = p
+            other = self.elsewhere(bid, d)
+            if not other:
+                p.update(ch=ch, s=s, voice=d["voice"], expression=d["expression"], speed=speed, played=time.time(),
+                         rev=p["rev"] + 1, by=str(d.get("device", ""))[:32])
+                if d.get("done"):
+                    p["finished"] = True
+                elif ch == s == 0:
+                    p["finished"] = False
+                self.data["books"][bid] = p
             heard = float(d.get("listened", 0))
             if 0 < heard <= 120:
                 day = date.today().isoformat()
                 self.data["days"][day] = round(self.data["days"].get(day, 0) + heard, 1)
             self.save()
+            return {"rev": p["rev"], "other": other}
 
     def edit(self, bid, d):
         with self.lock:
@@ -555,7 +572,7 @@ class User:
             if "finished" in d:
                 p["finished"] = bool(d["finished"])
             if d.get("restart"):
-                p.update(ch=0, s=0, finished=False)
+                p.update(ch=0, s=0, finished=False, rev=p["rev"] + 1, by="")
             if "bookmarks" in d:
                 marks = {(int(c), int(s)) for c, s in d["bookmarks"][:500]}
                 p["bookmarks"] = sorted([c, s] for c, s in marks if 0 <= c < len(m["counts"]) and 0 <= s < m["counts"][c])
@@ -804,13 +821,16 @@ class Handler(BaseHTTPRequestHandler):
         if m == "POST" and path == "/api/books":
             data = self.body()
             return self.reply(library.add(unquote(self.headers.get("X-Name", "")), data))
-        if r := re.fullmatch(r"/api/books/([0-9a-f]{16})(?:/(progress|edit|details|export|cover|covers|download))?", path):
+        if r := re.fullmatch(r"/api/books/([0-9a-f]{16})(?:/(progress|place|edit|details|export|cover|covers|download))?", path):
             bid, what = r[1], r[2]
             meta = library.index[bid]
             if m == "POST" and what == "progress":
-                mine.progress(bid, json.loads(self.body()))
-                reader.aim(bid, mine.place(bid))
-                return self.reply({})
+                saved = mine.progress(bid, json.loads(self.body()))
+                if not saved["other"]:
+                    reader.aim(bid, mine.place(bid))
+                return self.reply(saved)
+            if m == "GET" and what == "place":
+                return self.reply({"other": mine.elsewhere(bid, q)})
             if m == "POST" and what == "edit":
                 mine.edit(bid, json.loads(self.body()))
                 return self.reply({})
@@ -837,7 +857,7 @@ class Handler(BaseHTTPRequestHandler):
             if m == "GET" and not what:
                 p = mine.place(bid)
                 reader.aim(bid, p)
-                return self.reply({**library.get(bid), "title": meta["title"], "author": meta["author"], "place": p,
+                return self.reply({**library.get(bid), "title": meta["title"], "author": meta["author"], "place": p, "idle": mine.idle(p),
                                    "pace": speaker.pace.get(p["voice"], 15), "cover": library.art(bid)})
             if m == "GET" and what == "cover" and (DATA / f"{bid}.jpg").exists():
                 return self.reply((DATA / f"{bid}.jpg").read_bytes(), "image/jpeg")

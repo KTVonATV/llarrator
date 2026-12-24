@@ -32,6 +32,10 @@
   <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="4"/></symbol>
   <symbol id="i-prev" viewBox="0 0 24 24"><path d="M18 5v14L8 12zM5 5v14"/></symbol>
   <symbol id="i-next" viewBox="0 0 24 24"><path d="M6 5v14l10-7zM19 5v14"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M12 4.5a8 8 0 1 1-7.5 5.3M15 1.5l-3 3 3 3"/><text x="12" y="15.4">15</text></symbol>
+  <symbol id="i-ahead" viewBox="0 0 24 24"><path d="M12 4.5a8 8 0 1 0 7.5 5.3M9 1.5l3 3-3 3"/><text x="12" y="15.4">30</text></symbol>
   <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
   <symbol id="i-mark" viewBox="0 0 24 24"><path d="M6 3h12v18l-6-5-6 5z"/></symbol>
   <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3l2.7 5.8 6.3.8-4.6 4.3 1.2 6.2L12 17l-5.6 3.100 1.2-6.2L3 9.6l6.3-.8z"/></symbol>
@@ -114,10 +118,14 @@
   <div class="bar"><i id="pBar"></i></div>
   <button class="what" data-view="read" aria-label="Open the book"><div class="cover" id="pCover"></div><div><div class="title" id="pTitle"></div><div class="by" id="pSub" role="status"></div></div></button>
   <div class="mid">
-    <button class="icon-btn" id="prev" aria-label="Previous Sentence" title="Previous Sentence (Left)"><svg class="i"><use href="#i-prev"/></svg></button>
+    <button class="icon-btn wide" data-move="chapterBack" aria-label="Previous Chapter" title="Previous Chapter ([)"><svg class="i"><use href="#i-prev"/></svg></button>
+    <button class="icon-btn wide" data-move="back" aria-label="Previous Sentence" title="Previous Sentence (Left)"><svg class="i"><use href="#i-left"/></svg></button>
+    <button class="icon-btn skip" data-move="skipBack" aria-label="Back 15 Seconds" title="Back 15 Seconds (J)"><svg class="i"><use href="#i-back"/></svg></button>
     <button class="round" id="play" aria-label="Play"><svg class="i"><use href="#i-play"/></svg></button>
-    <button class="icon-btn" id="next" aria-label="Next Sentence" title="Next Sentence (Right)"><svg class="i"><use href="#i-next"/></svg></button>
-    <button class="icon-btn phone" id="more" aria-label="Playback Options"><svg class="i"><use href="#i-more"/></svg></button>
+    <button class="icon-btn skip" data-move="skipAhead" aria-label="Ahead 30 Seconds" title="Ahead 30 Seconds (L)"><svg class="i"><use href="#i-ahead"/></svg></button>
+    <button class="icon-btn wide" data-move="ahead" aria-label="Next Sentence" title="Next Sentence (Right)"><svg class="i"><use href="#i-right"/></svg></button>
+    <button class="icon-btn wide" data-move="chapterAhead" aria-label="Next Chapter" title="Next Chapter (])"><svg class="i"><use href="#i-next"/></svg></button>
+    <button class="icon-btn" id="more" aria-label="Playback Options"><svg class="i"><use href="#i-more"/></svg></button>
   </div>
   <div class="right" id="opts"><span class="mono dim" id="left"></span>
     <select class="mini" id="speed" aria-label="Speed"></select>
@@ -127,7 +135,9 @@
 </div>
 
 <dialog id="drawer" aria-label="Chapters and Bookmarks"><div class="head"><div class="seg" id="tabs" role="group"><button data-tab="chapters">Chapters</button><button data-tab="bookmarks">Bookmarks</button></div><button class="icon-btn" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div><div class="list" id="list"></div></dialog>
-<dialog id="phoneOpts" aria-label="Playback Options"><div class="head"><h2>Playback</h2><button class="icon-btn" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div><div class="stack" id="phoneSlot"></div></dialog>
+<dialog id="phoneOpts" aria-label="Playback Options"><div class="head"><h2>Playback</h2><button class="icon-btn" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div><div class="stack"><div class="moves"><button class="btn" data-move="chapterBack">Previous Chapter</button><button class="btn" data-move="chapterAhead">Next Chapter</button><button class="btn" data-move="back">Previous Sentence</button><button class="btn" data-move="ahead">Next Sentence</button></div><div class="stack" id="phoneSlot"></div></div></dialog>
+<dialog id="elsewhere" aria-labelledby="elsewhereTitle"><div class="stack"><h2 id="elsewhereTitle">You Listened on Another Device</h2><div><p id="elsewhereAt"></p><p class="dim small" id="elsewhereText"></p></div>
+  <div class="row"><button class="btn btn-primary" id="jump">Jump There</button><button class="btn" id="stay">Stay Here</button></div></div></dialog>
 <dialog id="details" aria-label="Book Details"></dialog>
 <div id="toast" role="alert" hidden></div>
 <div id="dropzone" hidden>Drop Your Books</div>

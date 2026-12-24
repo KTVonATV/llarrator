@@ -24,9 +24,9 @@ A sibling of [Llibro](https://github.com/jbuxxy/llibro), [LlamaAmp](https://gith
 |---|---|
 | Books | EPUB (without DRM) and TXT. Twelve classics come with it: remove any you don't want and they stay gone |
 | Voices | 19 natural voices made with [Pocket TTS](https://github.com/kyutai-labs/pocket-tts) and 6 lighter ones made with [Piper](https://github.com/OHF-Voice/piper1-gpl), all on your own CPU. Speeds from 0.75x to 2.5x, and natural, lively or dramatic expression for the Piper voices |
-| Reading | One unbroken stream, prepared about 20 minutes ahead so a busy server doesn't interrupt. Follows along sentence by sentence. Chapters, bookmarks, sleep timer, text size, pronunciation fixes |
+| Reading | One unbroken stream, prepared about 20 minutes ahead so a busy server doesn't interrupt. Follows along sentence by sentence. Skip 15 seconds back or 30 ahead, also from headphones and the car, and after a break it backs up a few seconds. Chapters, bookmarks, sleep timer, text size, pronunciation fixes |
 | Covers | Books without a cover get one by themselves. Pick another from Apple Books, Open Library or Google Books |
-| People | Sign in with Plex, or scan a QR code. Everyone has their own place, bookmarks, stats and favorite voices |
+| People | Sign in with Plex, or scan a QR code. Everyone has their own place, bookmarks, stats and favorite voices. Listened on another device? It offers to jump there instead of losing your place |
 | Audiobooks | Saves a whole book as a chaptered `.m4b` |
 
 ## Quick start

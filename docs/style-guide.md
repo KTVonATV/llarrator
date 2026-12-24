@@ -56,6 +56,7 @@ Fonts are bundled in `web/fonts`, so nothing loads from the internet.
 - **Covers:** strict `2:3`, 8px corners, 1px border. A missing cover shows the llama and the title. Books in progress get a 3px progress bar along the bottom.
 - **Book card:** surface color with a border that turns accent on hover. One pill at most: New or Finished.
 - **Player bar:** 72px (64px on phones), a 3px progress line on top, and an accent circle for Play.
+- **Player buttons:** skip back and ahead sit beside Play at every size. Below 1180px, chapter and sentence buttons move into Playback Options.
 - **Current sentence:** `--accent-soft` highlight, kept in the middle of the screen unless the reader is scrolling.
 - **Buttons:** one `.btn-primary` per area, outlined `.btn` for the rest, quiet `.btn-text` for Cancel and Remove.
 - **Active items:** soft accent fill, plus a 3px bar on the left in lists and the sidebar.
@@ -64,6 +65,6 @@ Fonts are bundled in `web/fonts`, so nothing loads from the internet.
 ## 6. Conventions
 - **Casing:** Title Case for headings, buttons, tabs and labels. Full sentences use sentence case and end with a period.
 - **Touch:** controls are at least 40px. On phones the sidebar becomes a bottom bar.
-- **Keyboard:** Space plays and pauses, Left and Right move a sentence, B adds a bookmark. Focus always shows a 2px accent outline.
+- **Keyboard:** Space plays and pauses, Left and Right move a sentence, J and L skip 15 seconds back and 30 ahead, `[` and `]` move a chapter, B adds a bookmark. Focus always shows a 2px accent outline.
 - **Themes:** Dark by default, then Light and System. Every text color keeps at least 4.5:1 contrast on its background.
 - **Motion:** 150ms color changes only, and none when the system asks for reduced motion.

@@ -4,6 +4,9 @@ let home = { books: [], voices: [], settings: { favorites: [] }, stats: null, ex
 let book = null, id = null, ch = 0, s = 0, voice = 'pocket_michael', expression = 'lively';
 let playing = false, turn = 0, view = 'library', filter = 'All', sleepAt = 0, scrolled = 0;
 let tape = null;   // the speech being played
+// Which page this is, the last save of this book it knows about, and a newer place from another device
+const device = [...crypto.getRandomValues(new Uint8Array(8))].map(x => x.toString(16).padStart(2, '0')).join('');
+let rev = 0, other = null, jumping = false, playedAt = 0, pausedAt = 0;
 
 /* Helpers */
 async function api(path, opts = {}) {
@@ -78,7 +81,7 @@ function show(v) {
   view = v;
   for (const x of ['library', 'read', 'voices']) $(x).hidden = x !== v;
   for (const n of document.querySelectorAll('.nav[data-view]')) n.dataset.view === v ? n.setAttribute('aria-current', 'page') : n.removeAttribute('aria-current');
-  for (const d of document.querySelectorAll('dialog[open]')) d.close();
+  for (const d of document.querySelectorAll('dialog[open]:not(#elsewhere)')) d.close();
   if (v === 'library') { scrollTo(0, 0); refresh().catch(fail); }
   if (v === 'voices') { scrollTo(0, 0); drawVoices(); }
   if (v === 'read' && book) { scrolled = 0; mark('auto'); }
@@ -201,10 +204,11 @@ function details(bid) {
 /* Opening a book */
 function unload() { pause(); stopTape(); book = id = null; $('player').hidden = $('page').hidden = true; $('noBook').hidden = false; document.title = 'Llarrator'; }
 async function load(bid, again) {
-  if (bid === id && !again) return;
+  if (bid === id && !again) return checkPlace().catch(() => {});
   const b = await (await api('/api/books/' + bid)).json();
   if (book) pause();
   stopTape();
+  rev = b.place.rev; other = null; $('elsewhere').close(); pausedAt = b.place.ch || b.place.s ? Date.now() - b.idle * 1000 : 0;
   book = b; id = bid; ch = b.place.ch; s = b.place.s; voice = b.place.voice; expression = b.place.expression;
   $('speed').value = b.place.speed;
   $('rTitle').textContent = $('pTitle').textContent = b.title; document.title = b.title + ' · Llarrator';
@@ -386,10 +390,47 @@ setInterval(() => {
   if (p && now < p.start - 1) { newTape(); roll(); }
 }, 1000);
 function save(extra = {}) {
-  post(`/api/books/${id}/progress`, { ch, s, voice, expression, speed: +$('speed').value, ...extra }).catch(() => toast("Couldn't save your place. Is Llarrator still running?", true));
+  const bid = id;
+  post(`/api/books/${bid}/progress`, { ch, s, voice, expression, speed: +$('speed').value, device, rev, ...extra }).then(r => r.json())
+    .then(r => { if (bid !== id) return; if (r.other) moved(r.other); else rev = Math.max(rev, r.rev); }).catch(() => toast("Couldn't save your place. Is Llarrator still running?", true));
 }
-function go(c, i) {
-  const moved = c !== ch, time = whenIs(c, i); ch = c; s = i;
+
+/* Another device: the server won't overwrite a newer place, so ask which one to keep */
+function moved(o) {
+  if (jumping || o.rev <= rev) return;
+  if (o.ch === ch && o.s === s) { rev = o.rev; return; }
+  const resume = playing || other?.resume; other = { ...o, resume };
+  // With the screen off nobody can answer: pressing Play means carry on from the newest place
+  if (document.hidden && playing && Date.now() - playedAt < 10000) return guard(jump)();
+  if (playing) pause();
+  offerPlace();
+}
+function offerPlace() {
+  const c = book.chapters[other.ch], ago = other.idle < 90 ? 'just now' : other.idle < 86400 ? time(other.idle) + ' ago' : other.idle < 172800 ? 'yesterday' : Math.floor(other.idle / 86400) + ' days ago';
+  $('elsewhereAt').textContent = `${other.finished ? 'It finished the book' : 'It was at ' + c.title}, ${ago}.`;
+  $('elsewhereText').textContent = c.sents[other.s].t;
+  if (!$('elsewhere').open) $('elsewhere').showModal();
+}
+async function jump() {
+  const { resume } = other; jumping = true;
+  try { await load(id, true); } finally { jumping = false; }
+  if (resume) play();
+}
+function stay() {
+  const { resume } = other; rev = other.rev; other = null; $('elsewhere').close();
+  resume ? play() : save();
+}
+$('jump').onclick = () => guard(jump)(); $('stay').onclick = stay;
+async function checkPlace() {
+  if (!book || playing || jumping) return;   // while playing, every save checks
+  const bid = id, r = await (await api(`/api/books/${bid}/place?` + new URLSearchParams({ device, rev }))).json();
+  if (bid === id && r.other) moved(r.other);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkPlace().catch(() => {}); });
+addEventListener('focus', () => { checkPlace().catch(() => {}); });
+
+function go(c, i, time = whenIs(c, i)) {
+  const moved = c !== ch; ch = c; s = i; if (!playing) pausedAt = 0;   // a place picked by hand is where to start
   moved ? draw() : mark(); save(lap());
   if (time !== null) { audio.currentTime = tape.last = time; if (playing) roll(); return; }
   newTape(); if (playing) roll();
@@ -398,23 +439,51 @@ function playButton() {
   $('play').replaceChildren(icon(playing ? 'pause' : 'play')); $('play').setAttribute('aria-label', playing ? 'Pause' : 'Play');
 }
 function play() {
-  if (!book) return;
-  sample.pause(); playing = true; playButton();
+  if (!book || jumping) return;
+  if (other) { other.resume = true; return document.hidden ? guard(jump)() : offerPlace(); }
+  sample.pause(); playing = true; playedAt = Date.now(); playButton();
   if (!after([ch, s]) && book.place.finished) { book.place.finished = false; return go(0, 0); }
+  if (rewind()) return;
   save();
   if (!tape) newTape();
   nudge(); roll();
 }
-function pause() { playing = false; turn++; audio.pause(); playButton(); if (book) status(); }
+function pause() { if (playing) pausedAt = Date.now(); playing = false; turn++; audio.pause(); playButton(); if (book) status(); }
 const step = f => { const p = book && f([ch, s]); if (p) go(...p); };
+// Where some seconds from now is: exact when that sound is at hand, otherwise judged by the length of the sentences
+function spot(sec) {
+  const now = audio.currentTime, to = now + sec, b = audio.buffered, here = tape && whereIs(now);
+  for (let k = 0; here && k < b.length; k++) if (to >= b.start(k) && to < b.end(k) - .3) { const x = whereIs(to); if (x) return [...x.at, to]; }
+  const long = ([c, i]) => book.chapters[c].sents[i].t.length / book.pace;
+  let p = [ch, s], left = sec + (here ? now - here.start : 0), q;
+  if (sec > 0) while (left > 0 && (q = after(p))) { left -= long(p); p = q; }
+  else while (left < 0 && (q = before(p))) { p = q; left += long(p); }
+  return p;
+}
+function skip(sec) {
+  if (!book) return;
+  const p = spot(sec); if (sec < 0 || p.length > 2 || p[0] !== ch || p[1] !== s) go(...p);
+}
+// After a break, go back a little to pick up the thread, but never into the chapter before
+function rewind() {
+  const away = pausedAt ? (Date.now() - pausedAt) / 1000 : 0, sec = away > 1800 ? 30 : away > 300 ? 15 : away > 30 ? 5 : 0; pausedAt = 0;
+  if (!sec || !(ch || s)) return false;
+  let p = spot(-sec); if (p[0] !== ch) p = [ch, 0];
+  if (p.length < 3 && p[1] === s) return false;
+  go(...p); return true;
+}
+const moves = {
+  back: () => step(before), ahead: () => step(after), skipBack: () => skip(-15), skipAhead: () => skip(30),
+  chapterBack: () => { if (book) go(s > 2 || !ch ? ch : ch - 1, 0); },
+  chapterAhead: () => { if (book && ch + 1 < book.chapters.length) go(ch + 1, 0); },
+};
+for (const b of document.querySelectorAll('[data-move]')) b.onclick = moves[b.dataset.move];
 audio.onended = () => {
   const t = tape; if (!playing || !t) return;
   if (!Source && (t.next || t.at + 1 < t.pieces.length)) { splice(t, t.at + 1); if (t.at === undefined) status('Clearing its throat...'); return; }
   pause(); stopTape(); book.place.finished = true; save({ ...lap(), done: true }); toast('The end. Nicely done!');
 };
 $('play').onclick = () => playing ? pause() : play();
-$('prev').onclick = () => step(before);
-$('next').onclick = () => step(after);
 for (const v of [.75, .9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5]) $('speed').add(new Option(v + '×', v));
 $('speed').onchange = e => { audio.defaultPlaybackRate = audio.playbackRate = +e.target.value; status(); save(); post('/api/settings', { speed: +e.target.value }).catch(fail); e.target.blur(); };
 $('sleep').onchange = e => { const v = e.target.value; sleepAt = v === 'chapter' ? v : v ? Date.now() + v * 60000 : 0; status(); e.target.blur(); };
@@ -468,13 +537,15 @@ function drawVoices() {
 /* Keys and media buttons */
 document.addEventListener('keydown', e => {
   if (!book || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]') || /SELECT|BUTTON|INPUT|^A$/.test(e.target.tagName)) return;
-  const f = { ' ': () => $('play').click(), ArrowLeft: () => step(before), ArrowRight: () => step(after), b: () => $('mark').click() }[e.key];
+  const f = { ' ': () => $('play').click(), ArrowLeft: moves.back, ArrowRight: moves.ahead, j: moves.skipBack, l: moves.skipAhead, '[': moves.chapterBack, ']': moves.chapterAhead, b: () => $('mark').click() }[e.key];
   if (f) { e.preventDefault(); f(); }
 });
 if (navigator.mediaSession) {
   const m = navigator.mediaSession;
   m.setActionHandler('play', play); m.setActionHandler('pause', pause);
-  m.setActionHandler('previoustrack', () => step(before)); m.setActionHandler('nexttrack', () => step(after));
+  // Cars and headphones often only have track buttons, so those skip too
+  m.setActionHandler('previoustrack', moves.skipBack); m.setActionHandler('nexttrack', moves.skipAhead);
+  try { m.setActionHandler('seekbackward', d => skip(-(d.seekOffset || 15))); m.setActionHandler('seekforward', d => skip(d.seekOffset || 30)); } catch { /* older browsers */ }
 }
 setInterval(() => { if (book && sleepAt) status(playing ? undefined : $('pSub').textContent); }, 20000);
 
