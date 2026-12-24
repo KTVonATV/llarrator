@@ -105,23 +105,36 @@ function drawLibrary() {
     el('div', { class: 'title', textContent: b.title }), el('div', { class: 'by', textContent: b.author }), bar(b.done),
     el('div', { class: 'foot' }, el('span', { class: 'mono dim', textContent: time(b.left) + ' left' }),
       el('button', { class: 'round', 'aria-label': 'Play ' + b.title, onclick: guard(() => start(b.id)) }, icon('play')))))));
-  const count = k => k === 'All' ? all.length : all.filter(b => kind(b) === k).length;
-  $('filter').replaceChildren(...['All', 'New', 'In Progress', 'Finished'].map(k => { const b = el('button', { textContent: `${k} ${count(k)}`, onclick: () => { filter = k; drawLibrary(); } }); b.dataset.v = k; return b; }));
+  const lost = all.filter(b => b.missing), fits = (b, k) => k === 'All' || (k === 'Missing' ? b.missing : kind(b) === k);
+  if (filter === 'Missing' && !lost.length) filter = 'All';
+  $('filter').replaceChildren(...['All', ...lost.length ? ['Missing'] : [], 'New', 'In Progress', 'Finished'].map(k => { const b = el('button', { textContent: `${k} ${all.filter(b => fits(b, k)).length}`, onclick: () => { filter = k; drawLibrary(); } }); b.dataset.v = k; return b; }));
   press($('filter'), filter);
+  $('lost').hidden = filter !== 'Missing';
+  $('lost').replaceChildren(el('p', { textContent: (home.offline ? OFFLINE : 'These files are no longer in the ebook folder.') + ' You can still listen, and a book is unmarked by itself when its file comes back.' }),
+    el('button', { class: 'btn danger', textContent: lost.length === 1 ? 'Delete Missing Book' : `Delete All ${lost.length} Missing Books`, hidden: !home.me.owner, onclick: guard(() => removeMissing(lost)) }));
   const q = $('search').value.trim().toLowerCase(), by = $('sort').value;
   const name = x => x.toLowerCase().replace(/^(the|an?) /, '');
-  const list = all.filter(b => (filter === 'All' || kind(b) === filter) && (b.title + ' ' + b.author).toLowerCase().includes(q))
+  const list = all.filter(b => fits(b, filter) && (b.title + ' ' + b.author).toLowerCase().includes(q))
     .sort((a, b) => by === 'title' || by === 'author' ? name(a[by]).localeCompare(name(b[by])) : b[by] - a[by] || b.added - a.added);
   $('none').hidden = list.length > 0;
   $('grid').replaceChildren(...list.map(b => {
     const c = coverOf(b); if (kind(b) === 'In Progress') c.append(bar(b.done));
     return el('div', { class: 'card' }, el('button', { class: 'open', 'aria-label': 'Open ' + b.title, onclick: guard(async () => { await load(b.id); show('read'); }) }, c),
-      kind(b) === 'In Progress' ? null : el('span', { class: 'pill' + (b.finished ? ' ok' : ''), textContent: kind(b) }),
+      b.missing ? el('span', { class: 'pill warn', textContent: 'File Missing' }) : kind(b) === 'In Progress' ? null : el('span', { class: 'pill' + (b.finished ? ' ok' : ''), textContent: kind(b) }),
       el('div', { class: 'meta' }, el('div', {}, el('div', { class: 'title', textContent: b.title }), el('div', { class: 'by', textContent: b.author }), el('div', { class: 'mono dim', textContent: time(b.length) })),
         el('button', { class: 'icon-btn', 'aria-label': 'Details for ' + b.title, onclick: () => details(b.id) }, icon('more'))));
   }));
 }
 $('search').oninput = $('sort').onchange = drawLibrary;
+const OFFLINE = "Llarrator can't find any books in the ebook folder, so its drive may just be disconnected.";
+async function removeMissing(books) {
+  const n = books.length, what = n === 1 ? `"${books[0].title}"` : `all ${n} books with missing files`;
+  if (!confirm(`${home.offline ? OFFLINE + '\n\n' : ''}Delete ${what}? Title changes, covers and pronunciation fixes go too, and this can't be undone. Exported audiobooks stay.`)) return;
+  const { removed } = await (await post('/api/books/remove-missing', { books: books.map(b => b.id) })).json();
+  if (removed.includes(id)) unload();
+  await refresh();
+  toast(`Deleted ${removed.length} ${removed.length === 1 ? 'book' : 'books'}.${removed.length < n ? ' The rest were kept because their files are back.' : ''}`);
+}
 
 async function addFiles(files) {
   const good = [], bad = []; let last;
@@ -180,6 +193,7 @@ function details(bid) {
   }) });
   d.replaceChildren(el('div', { class: 'head' }, el('h2', { textContent: 'Book Details' }), el('button', { class: 'icon-btn', 'aria-label': 'Close', onclick: () => d.close() }, icon('x'))),
     el('div', { class: 'stack' },
+      b.missing ? el('p', { class: 'lost' }, el('span', { class: 'pill warn', textContent: 'File Missing' }), el('span', { class: 'small', textContent: `${b.missing} is no longer in the ebook folder. You can still listen.` })) : null,
       el('div', { class: 'art-row', hidden: !owner }, art, el('div', { class: 'field' }, el('span', { class: 'label', textContent: 'Cover' }), note, el('div', {}, look))), found,
       el('label', { class: 'field' }, el('span', { class: 'label', textContent: 'Title' }), title),
       el('label', { class: 'field' }, el('span', { class: 'label', textContent: 'Author' }), author),
@@ -193,7 +207,7 @@ function details(bid) {
       el('div', { class: 'row' }, el('button', { class: 'btn', textContent: b.finished ? 'Mark as Unfinished' : 'Mark as Finished', onclick: act({ finished: !b.finished }, 'Updated.') }),
         el('button', { class: 'btn', textContent: 'Start Over', onclick: act({ restart: true }, 'Back to the beginning.') }),
         el('button', { class: 'btn btn-text danger', textContent: 'Remove', hidden: !owner, onclick: guard(async () => {
-          if (!confirm(`Remove "${b.title}" along with your place and bookmarks? Your original file and any exported audiobook stay.`)) return;
+          if (!confirm(`Remove "${b.title}" along with your place and bookmarks? ${b.missing ? 'Its file is missing, so this can\'t be undone. Any' : 'Your original file and any'} exported audiobook ${b.missing ? 'stays' : 'stay'}.`)) return;
           await api('/api/books/' + bid, { method: 'DELETE' }); if (bid === id) unload(); await refresh(); d.close(); toast('Removed.'); }) }))));
   d.showModal(); exportState().catch(fail);
 }

@@ -62,7 +62,7 @@ Then open `PUBLIC_ORIGIN` and sign in with Plex. The voices (0.7 GB) download on
 - **Address:** Llarrator answers only at `PUBLIC_ORIGIN` and `localhost`. On a home network without a domain, use something like `http://192.168.1.10:3007`.
 - **HTTPS:** put it behind a reverse proxy when it can be reached from the internet.
 - **Speed:** the natural voices need roughly one free CPU core to keep up at 1x. If playback pauses to catch up, use a Piper voice, or give the container more priority with `cpu_shares: 2048`.
-- **Data:** `/data` holds the books, accounts, exports and voices. Back it up. With a folder instead of a volume, make it writable for user 1000. `LLARRATOR_LIBRARY` is read for EPUB, TXT and PDF files and is never written to.
+- **Data:** `/data` holds the books, accounts, exports and voices. Back it up. With a folder instead of a volume, make it writable for user 1000. `LLARRATOR_LIBRARY` is read for EPUB, TXT and PDF files and is never written to. If a file disappears, its book stays, marked **File Missing**, and can still be read. The library's **Missing** filter shows them all, and the owner can delete them there.
 
 `:latest` follows `main`. Once there is a release, `:stable` is the newest one.
 

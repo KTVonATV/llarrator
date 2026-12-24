@@ -54,7 +54,7 @@ Fonts are bundled in `web/fonts`, so nothing loads from the internet.
 
 ## 5. Components
 - **Covers:** strict `2:3`, 8px corners, 1px border. A missing cover shows the llama and the title. Books in progress get a 3px progress bar along the bottom.
-- **Book card:** surface color with a border that turns accent on hover. One pill at most: New or Finished.
+- **Book card:** surface color with a border that turns accent on hover. One pill at most: File Missing, New or Finished.
 - **Player bar:** 72px (64px on phones), a 3px progress line on top, and an accent circle for Play.
 - **Current sentence:** `--accent-soft` highlight, kept in the middle of the screen unless the reader is scrolling.
 - **Buttons:** one `.btn-primary` per area, outlined `.btn` for the rest, quiet `.btn-text` for Cancel and Remove.
